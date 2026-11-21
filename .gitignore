@@ -10,5 +10,6 @@ wheels/
 .venv
 
 # Other
+.agents
 AGENTS.md
 docs/*md
