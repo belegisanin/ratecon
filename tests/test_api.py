@@ -3,10 +3,11 @@ from fastapi.testclient import TestClient
 
 from ratecon.api.deps import get_extractor, get_settings
 from ratecon.config import Settings
+from ratecon.errors import ProviderError, ProviderRateLimited
 from ratecon.main import app
 from tests.fakes import FakeExtractor
 from tests.fixtures.extractions import extracted_example
-from tests.fixtures.pdf_factory import text_pdf
+from tests.fixtures.pdf_factory import encrypted_pdf, text_pdf
 
 PDF = text_pdf(["RATE CONFIRMATION", "Load ABC-123", "Total $1,850.00", "x" * 200])
 
@@ -86,3 +87,88 @@ def test_content_type_is_not_trusted_and_evidence_is_omitted():
     assert response.status_code == 200
     assert fake.calls == ["text"]
     assert "evidence" not in response.json()
+
+
+def test_not_a_pdf_returns_400_problem():
+    response = client_for(FakeExtractor()).post(
+        "/v1/extract", files={"file": ("bad.pdf", b"not a pdf", "application/pdf")}
+    )
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json() == {
+        "type": "urn:ratecon:error:not-a-pdf",
+        "title": "Not a PDF",
+        "status": 400,
+        "detail": "Uploaded file is not a PDF.",
+    }
+
+
+def test_oversize_upload_rejected_before_provider():
+    fake = FakeExtractor()
+    settings = Settings(_env_file=None, max_upload_bytes=10)
+    response = client_for(fake, settings).post(
+        "/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")}
+    )
+    assert response.status_code == 413
+    assert response.json()["type"] == "urn:ratecon:error:pdf-too-large"
+    assert fake.calls == []
+
+
+def test_page_cap_returns_422():
+    two_pages = text_pdf(["x" * 200] * 41)
+    settings = Settings(_env_file=None, max_pages=1)
+    response = client_for(FakeExtractor(), settings).post(
+        "/v1/extract", files={"file": ("rc.pdf", two_pages, "application/pdf")}
+    )
+    assert response.status_code == 422
+    assert response.json()["type"] == "urn:ratecon:error:too-many-pages"
+
+
+def test_encrypted_pdf_returns_422():
+    response = client_for(FakeExtractor()).post(
+        "/v1/extract", files={"file": ("rc.pdf", encrypted_pdf(), "application/pdf")}
+    )
+    assert response.status_code == 422
+    assert response.json()["type"] == "urn:ratecon:error:encrypted-pdf"
+
+
+def test_missing_file_part_returns_400_problem():
+    response = client_for(FakeExtractor()).post("/v1/extract", data={"other": "x"})
+    assert response.status_code == 400
+    assert response.json() == {
+        "type": "urn:ratecon:error:invalid-request",
+        "title": "Invalid Request",
+        "status": 400,
+        "detail": "Invalid request.",
+    }
+
+
+def test_provider_failures_map_to_problem():
+    for error, status, type_uri in (
+        (ProviderError("boom"), 502, "urn:ratecon:error:provider-error"),
+        (ProviderRateLimited("slow down"), 429, "urn:ratecon:error:provider-rate-limited"),
+    ):
+        fake = FakeExtractor(text_error=error)
+        response = client_for(fake).post(
+            "/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")}
+        )
+        assert response.status_code == status
+        problem = response.json()
+        assert set(problem) == {"type", "title", "status", "detail"}
+        assert problem["type"] == type_uri
+        assert problem["status"] == status
+
+
+def test_unexpected_error_returns_generic_500():
+    fake = FakeExtractor(text_error=ValueError("secret internal detail"))
+    app.dependency_overrides[get_extractor] = lambda: fake
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post("/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")})
+    assert response.status_code == 500
+    assert response.json() == {
+        "type": "urn:ratecon:error:internal-error",
+        "title": "Internal Server Error",
+        "status": 500,
+        "detail": "An unexpected error occurred.",
+    }
+    assert "secret internal detail" not in response.text
