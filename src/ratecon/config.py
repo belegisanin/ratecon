@@ -2,18 +2,22 @@
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Limits applied to uploads and to text-layer detection."""
+    """Upload limits, text-layer detection thresholds, and extraction provider selection."""
 
     model_config = SettingsConfigDict(env_prefix="RATECON_", env_file=".env", extra="ignore")
 
     max_upload_bytes: int = 10_000_000
     max_pages: int = Field(default=20, ge=1)
     min_text_chars: int = Field(default=100, ge=0)
+
+    extraction_provider: str | None = None
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.1-flash-lite"
 
 
 @lru_cache

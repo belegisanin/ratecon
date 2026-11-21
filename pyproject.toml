@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "anyio>=4.16.0",
     "fastapi>=0.165.0",
+    "google-genai>=3.6.1",
     "pdfplumber>=0.11.11",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
