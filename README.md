@@ -36,9 +36,11 @@ What works now:
   whether a warning has severity `warning` or `error`. Missing values stay
   `null`, money is a decimal string, and `schema_version` is `1.0`.
 
-The provider hook is unconfigured until the Gemini provider lands: today there
-is only the `Extractor` protocol and a fake provider used by tests, so live
-extraction needs a provider wired in through dependency injection.
+The provider hook is wired: setting `RATECON_EXTRACTION_PROVIDER=gemini`
+together with `RATECON_GEMINI_API_KEY` enables the Gemini provider for live
+extraction. Provider selection is an explicit opt-in — an API key alone does
+not enable it. Provider rate limits (429s) surface as HTTP 429 and other
+provider failures as HTTP 502; default tests use the fake provider.
 
 ## Commands
 
@@ -67,6 +69,9 @@ for local overrides. Never commit API keys.
 | `RATECON_MAX_UPLOAD_BYTES` | `10000000` | Maximum accepted upload size in bytes. |
 | `RATECON_MAX_PAGES` | `20` | Maximum PDF page count. |
 | `RATECON_MIN_TEXT_CHARS` | `100` | Non-whitespace characters required to treat a PDF as having a text layer. |
+| `RATECON_EXTRACTION_PROVIDER` | none | Set to `gemini` to enable the Gemini extraction provider (explicit opt-in). |
+| `RATECON_GEMINI_API_KEY` | none | Gemini API key; required when the provider is `gemini`. |
+| `RATECON_GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini model used for extraction. |
 
 ## Test data and privacy
 
