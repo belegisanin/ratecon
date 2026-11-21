@@ -10,4 +10,5 @@ wheels/
 .venv
 
 # Other
-*.md
+AGENTS.md
+docs/*md
