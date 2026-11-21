@@ -312,6 +312,6 @@ class ExtractionResponse(BaseModel):
     data: RateConfirmationData | None
     evidence: dict[str, Evidence] | None = Field(
         None,
-        description="Per-field source snippets keyed by dotted path. Only returned when the "
-        "client asks for it (include=evidence); omitted from the response otherwise.",
+        description="Per-field source snippets keyed by dotted path. Evidence is deferred: "
+        "the evidence key is omitted from every response.",
     )

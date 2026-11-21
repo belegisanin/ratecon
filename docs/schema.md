@@ -149,7 +149,7 @@ at the affected field. Codes:
 
 Severities are defaults. The validation layer owns the final choice.
 
-### Evidence (optional)
+### Evidence (deferred)
 
 `evidence` maps a dotted path to the source of a value:
 `{ "data.rate.total": { "page": 1, "snippet": "Total Rate: $1,850.00" } }`.

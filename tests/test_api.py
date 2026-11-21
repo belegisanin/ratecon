@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,7 +15,7 @@ PDF = text_pdf(["RATE CONFIRMATION", "Load ABC-123", "Total $1,850.00", "x" * 20
 
 
 @pytest.fixture(autouse=True)
-def clear_overrides():
+def clear_overrides() -> Iterator[None]:
     yield
     app.dependency_overrides.clear()
 
@@ -103,6 +105,20 @@ def test_not_a_pdf_returns_400_problem():
     }
 
 
+def test_empty_file_part_returns_400_problem():
+    response = client_for(FakeExtractor()).post(
+        "/v1/extract", files={"file": ("empty.pdf", b"", "application/pdf")}
+    )
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json() == {
+        "type": "urn:ratecon:error:not-a-pdf",
+        "title": "Not a PDF",
+        "status": 400,
+        "detail": "Uploaded file is not a PDF.",
+    }
+
+
 def test_oversize_upload_rejected_before_provider():
     fake = FakeExtractor()
     settings = Settings(_env_file=None, max_upload_bytes=10)
@@ -110,6 +126,7 @@ def test_oversize_upload_rejected_before_provider():
         "/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")}
     )
     assert response.status_code == 413
+    assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["type"] == "urn:ratecon:error:pdf-too-large"
     assert fake.calls == []
 
@@ -121,6 +138,7 @@ def test_page_cap_returns_422():
         "/v1/extract", files={"file": ("rc.pdf", two_pages, "application/pdf")}
     )
     assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["type"] == "urn:ratecon:error:too-many-pages"
 
 
@@ -129,12 +147,14 @@ def test_encrypted_pdf_returns_422():
         "/v1/extract", files={"file": ("rc.pdf", encrypted_pdf(), "application/pdf")}
     )
     assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["type"] == "urn:ratecon:error:encrypted-pdf"
 
 
 def test_missing_file_part_returns_400_problem():
     response = client_for(FakeExtractor()).post("/v1/extract", data={"other": "x"})
     assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json() == {
         "type": "urn:ratecon:error:invalid-request",
         "title": "Invalid Request",
@@ -153,6 +173,7 @@ def test_provider_failures_map_to_problem():
             "/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")}
         )
         assert response.status_code == status
+        assert response.headers["content-type"].startswith("application/problem+json")
         problem = response.json()
         assert set(problem) == {"type", "title", "status", "detail"}
         assert problem["type"] == type_uri
@@ -165,6 +186,7 @@ def test_unexpected_error_returns_generic_500():
     with TestClient(app, raise_server_exceptions=False) as client:
         response = client.post("/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")})
     assert response.status_code == 500
+    assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json() == {
         "type": "urn:ratecon:error:internal-error",
         "title": "Internal Server Error",
@@ -183,4 +205,7 @@ def test_openapi_declares_extract_contract():
         content = schema["components"]["schemas"][name]
     assert content["required"] == ["file"]
     assert "file" in content["properties"]
-    assert set(operation["responses"]) >= {"200", "400", "413", "422", "429", "500", "502"}
+    error_codes = ("400", "413", "422", "429", "500", "502")
+    assert set(operation["responses"]) >= {"200", *error_codes}
+    for code in error_codes:
+        assert "application/problem+json" in operation["responses"][code]["content"]
