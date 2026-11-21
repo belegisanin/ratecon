@@ -203,18 +203,22 @@ often refuse payment when an invoice arrives late or without a signed BOL.
 
 ## Normalizer responsibilities
 
-The normalizer (not yet written) turns `ExtractedRateConfirmation` into
-`RateConfirmationData`:
+The normalizer (`src/ratecon/normalize/mapping.py`) turns
+`ExtractedRateConfirmation` into `RateConfirmationData`:
 
 - Parse money strings (`"$1,700.00"` to `Decimal("1700.00")`).
 - Parse dates and times into naive datetimes, setting `appointment.date` instead
   of `start` / `end` when only a date is present.
+- Dates written without a year use `document.issued_at`'s year; today's year is
+  only a fallback when the issue date is missing or unparseable.
 - Convert free time (`"2 hours"`, `"120 min"`) to minutes.
 - Map timezone abbreviations to IANA names only when unambiguous, otherwise `null`.
 - Parse weight, temperature, length and percentages into numbers and units.
+- Weight and temperature need an explicit unit: a bare number stays `null`.
 - Strip `MC` / `DOT` prefixes and non-digits.
 - Collapse empty objects (all fields `null`) to `null`.
-- Apply the `USD` default for `rate.currency`.
+- Apply the `USD` default for `rate.currency`; unknown currencies also fall back
+  to `USD`.
 - Emit `UNPARSEABLE_VALUE` / `UNPARSEABLE_DATE` instead of raising when a value
   can't be parsed.
 

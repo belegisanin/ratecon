@@ -1,0 +1,97 @@
+import datetime as dt
+import json
+from pathlib import Path
+
+from ratecon.normalize.mapping import normalize
+from ratecon.schemas.enums import WarningCode
+from ratecon.schemas.extraction import ExtRate
+from tests.fixtures.extractions import extracted_example, minimal_extracted
+
+EXAMPLE = json.loads(
+    (Path(__file__).parents[1] / "docs" / "example_response.json").read_text("utf-8")
+)
+
+
+def test_example_round_trip():
+    data, warnings = normalize(extracted_example())
+    assert warnings == []
+    assert data.model_dump(mode="json") == EXAMPLE["data"]
+
+
+def test_minimal_extraction_stays_null():
+    data, warnings = normalize(minimal_extracted())
+    assert warnings == []
+    assert data.load_number is None
+    assert data.broker is None
+    assert data.rate is None
+    assert data.stops == []
+
+
+def test_unparseable_money_warns():
+    extracted = extracted_example().model_copy(
+        update={
+            "rate": ExtRate(
+                currency_raw=None, basis=None, miles_raw=None, total_raw="TBD", line_items=[]
+            )
+        }
+    )
+    data, warnings = normalize(extracted)
+    assert data.rate.total is None
+    assert warnings[0].code is WarningCode.UNPARSEABLE_VALUE
+    assert warnings[0].path == "data.rate.total"
+
+
+def test_invalid_mc_number_warns():
+    extracted = extracted_example()
+    extracted.broker.mc_number = "MC 12A"
+    data, warnings = normalize(extracted)
+    assert data.broker.mc_number is None
+    assert [w.code for w in warnings] == [WarningCode.INVALID_MC_NUMBER]
+    assert warnings[0].path == "data.broker.mc_number"
+
+
+def test_currency_defaults_to_usd():
+    extracted = minimal_extracted()
+    data, _ = normalize(extracted)
+    assert data.rate is None  # nothing to report, so no empty rate object
+    assert (
+        normalize(
+            extracted_example().model_copy(
+                update={
+                    "rate": ExtRate(
+                        currency_raw=None,
+                        basis=None,
+                        miles_raw=None,
+                        total_raw="$10",
+                        line_items=[],
+                    )
+                }
+            )
+        )[0].rate.currency
+        == "USD"
+    )
+
+
+def test_yearless_dates_use_document_issue_year():
+    extracted = extracted_example()
+    extracted.document.issued_raw = "11/20/2025 14:05"
+    data, warnings = normalize(extracted)
+    assert warnings == []
+    assert data.document.issued_at == dt.datetime(2025, 11, 20, 14, 5)
+    assert data.stops[0].appointment.start == dt.datetime(2025, 11, 24, 8, 0)
+    assert data.stops[1].appointment.date == dt.date(2025, 11, 26)
+
+
+def test_every_empty_section_collapses():
+    data, _ = normalize(minimal_extracted())
+    assert data.document is None
+    assert data.broker is None
+    assert data.carrier is None
+    assert data.equipment is None
+    assert data.cargo is None
+    assert data.rate is None
+    assert data.invoicing is None
+    assert data.references == []
+    assert data.stops == []
+    assert data.accessorial_terms == []
+    assert data.other_terms == []
