@@ -5,8 +5,9 @@ from collections.abc import Callable
 from typing import Any
 
 from google import genai
+from google.genai import errors as genai_errors
 
-from ratecon.errors import ProviderError
+from ratecon.errors import ProviderError, ProviderRateLimited
 from ratecon.extraction.providers.base import Extractor
 from ratecon.schemas.extraction import ExtractedRateConfirmation
 
@@ -20,8 +21,50 @@ Do not infer, normalize, or guess.
 """
 
 _UNUSABLE_OUTPUT = "Extraction provider returned unusable output."
+_PROVIDER_FAILED = "Extraction provider failed."
+_RATE_LIMITED = "Extraction provider rate limited the request."
+_RATE_LIMIT_CODES = frozenset({"rate_limit_exceeded", "quota_exceeded", "too_many_requests"})
 _TEXT_DELIMITER_START = "<<<UNTRUSTED_DOCUMENT_TEXT>>>"
 _TEXT_DELIMITER_END = "<<<END_UNTRUSTED_DOCUMENT_TEXT>>>"
+
+# The SDK may use httpx or its httpx2 fork; collect the transport error types it
+# can surface from the SDK's own modules without importing either transport here.
+_TRANSPORT_ERRORS: tuple[type[BaseException], ...] = (OSError,)  # covers TimeoutError
+for _module in (genai_errors.httpx, genai_errors.httpx2):
+    _http_error = getattr(_module, "HTTPError", None)
+    if isinstance(_http_error, type) and issubclass(_http_error, BaseException):
+        _TRANSPORT_ERRORS += (_http_error,)
+
+
+def _has_rate_limit_code(value: Any) -> bool:
+    """Check a status string or nested error body for known rate-limit codes."""
+    if isinstance(value, str):
+        lowered = value.lower()
+        return any(code in lowered for code in _RATE_LIMIT_CODES)
+    if isinstance(value, dict):
+        return any(_has_rate_limit_code(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_has_rate_limit_code(item) for item in value)
+    return False
+
+
+def _is_rate_limited(exc: BaseException) -> bool:
+    """Detect rate limiting from status codes and known code strings only."""
+    code = getattr(exc, "code", None)
+    if code == 429 or str(code).strip() == "429":
+        return True
+    if getattr(getattr(exc, "response", None), "status_code", None) == 429:
+        return True
+    return _has_rate_limit_code(getattr(exc, "status", None)) or _has_rate_limit_code(
+        getattr(exc, "details", None)
+    )
+
+
+def _map_provider_error(exc: BaseException) -> ProviderError | ProviderRateLimited:
+    """Translate SDK and transport failures into a domain error without leaking details."""
+    if _is_rate_limited(exc):
+        return ProviderRateLimited(_RATE_LIMITED)
+    return ProviderError(_PROVIDER_FAILED)
 
 
 def _text_input(text: str) -> list[dict[str, Any]]:
@@ -81,23 +124,26 @@ class GeminiExtractor(Extractor):
         return self._request(_pdf_input(pdf))
 
     def _request(self, input_blocks: list[dict[str, Any]]) -> ExtractedRateConfirmation:
-        with self._client_factory() as client:
-            interaction = client.interactions.create(
-                model=self.model,
-                input=input_blocks,
-                system_instruction=EXTRACTION_SYSTEM_INSTRUCTION,
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": ExtractedRateConfirmation.model_json_schema(),
-                },
-                store=False,
-            )
+        try:
+            with self._client_factory() as client:
+                interaction = client.interactions.create(
+                    model=self.model,
+                    input=input_blocks,
+                    system_instruction=EXTRACTION_SYSTEM_INSTRUCTION,
+                    response_format={
+                        "type": "text",
+                        "mime_type": "application/json",
+                        "schema": ExtractedRateConfirmation.model_json_schema(),
+                    },
+                    store=False,
+                )
+        except (*_TRANSPORT_ERRORS, genai_errors.APIError) as exc:
+            raise _map_provider_error(exc) from None
 
         output_text = getattr(interaction, "output_text", None)
         if not output_text:
             raise ProviderError(_UNUSABLE_OUTPUT)
         try:
             return ExtractedRateConfirmation.model_validate_json(output_text)
-        except (AttributeError, TypeError, ValueError) as exc:
-            raise ProviderError(_UNUSABLE_OUTPUT) from exc
+        except (AttributeError, TypeError, ValueError):
+            raise ProviderError(_UNUSABLE_OUTPUT) from None
