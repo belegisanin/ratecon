@@ -1,10 +1,18 @@
 # Python-generated files
-__pycache__/
-*.py[oc]
 build/
 dist/
 wheels/
 *.egg-info
+
+# Caches
+__pycache__/
+*.py[oc]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
 
 # Virtual environments
 .venv
@@ -12,7 +20,10 @@ wheels/
 # Secrets (keep .env.example tracked)
 .env
 
-# Other
+# Plans and local tooling
+docs/plans/
 .agents
+
+# Docs (schema.md and example_response.json stay tracked)
 AGENTS.md
 docs/*md
