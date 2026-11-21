@@ -235,7 +235,11 @@ The normalizer (`src/ratecon/normalize/mapping.py`) turns
 
 - Per-page mixing of text and vision for partly scanned documents (currently the
   whole document uses one path).
-- Currencies other than USD (the field exists, but behavior is untested).
+- Currencies other than USD: the normalizer maps `$` / `USD`, `€` / `EUR`,
+  `£` / `GBP` and `CAD`, and falls back to `USD` for missing or unrecognized
+  values. This is covered by the normalizer tests, including the golden fixture
+  for the USD path. Still open: whether integrators need other currencies or
+  different handling for unrecognized ones.
 - Driver, truck and trailer details (explicitly out of scope for now).
 - Whether detention / layover terms should be broken into more structured
   conditions later. Today they stay as free text in `conditions`.
