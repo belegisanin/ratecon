@@ -7,7 +7,12 @@ authors = [
     { name = "Dragan Belegisanin", email = "belegisanind@gmail.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "anyio>=4.16.0",
+    "pdfplumber>=0.11.11",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+]
 
 [project.scripts]
 ratecon = "ratecon:main"
@@ -15,3 +20,28 @@ ratecon = "ratecon:main"
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "reportlab>=5.1.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+# Pin the loop scope that pytest-asyncio will default to anyway, silencing its warning.
+asyncio_default_fixture_loop_scope = "function"
+addopts = '-m "not live"'
+markers = ["live: calls a real provider; run manually with -m live"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+# Prose and plan documents, not project code.
+extend-exclude = ["docs", ".superpowers"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

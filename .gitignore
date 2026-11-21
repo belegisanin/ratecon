@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
+# Secrets (keep .env.example tracked)
+.env
+
 # Other
 .agents
 AGENTS.md

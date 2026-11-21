@@ -70,7 +70,9 @@ class ExtCompany(BaseModel):
 class ExtEquipment(BaseModel):
     type: EquipmentType | None = Field(..., description=_NULL)
     type_label: str | None = Field(..., description="Equipment wording as written. " + _NULL)
-    length_raw: str | None = Field(..., description="Trailer length as written, e.g. \"53'\". " + _NULL)
+    length_raw: str | None = Field(
+        ..., description='Trailer length as written, e.g. "53\'". ' + _NULL
+    )
     temperature_raw: str | None = Field(
         ..., description="Required temperature as written, e.g. '34F' or '-10 C'. " + _NULL
     )
@@ -89,7 +91,9 @@ class ExtLineItem(BaseModel):
 
 
 class ExtRate(BaseModel):
-    currency_raw: str | None = Field(..., description="Currency code or symbol as written. " + _NULL)
+    currency_raw: str | None = Field(
+        ..., description="Currency code or symbol as written. " + _NULL
+    )
     basis: RateBasis | None = Field(..., description="'per_mile' only if the rate is per mile.")
     miles_raw: str | None = Field(..., description="Miles as written. " + _NULL)
     total_raw: str | None = Field(
