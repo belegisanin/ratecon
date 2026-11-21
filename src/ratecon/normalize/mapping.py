@@ -20,7 +20,8 @@ def _date_warning(path: str, message: str) -> ExtractionWarning:
 def _resolve_time(raw: str, date: dt.date, default_year: int) -> dt.datetime | None:
     """Resolve a raw time, using a date embedded in the raw value when present."""
     parsed = parse_datetime(raw, default_year=default_year)
-    if parsed is not None:
+    # parse_datetime falls back to midnight for date-only text; that is not a time.
+    if parsed is not None and parse_date(raw, default_year=default_year) is None:
         return parsed
     clock = parse_time(raw)
     return None if clock is None else dt.datetime.combine(date, clock)

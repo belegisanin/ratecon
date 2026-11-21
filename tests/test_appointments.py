@@ -134,3 +134,29 @@ def test_full_datetime_in_start_raw_supplies_the_date():
     assert result.kind is AppointmentKind.WINDOW
     assert result.start == dt.datetime(2026, 11, 24, 8, 0)
     assert result.end == dt.datetime(2026, 11, 24, 10, 0)
+
+
+def test_date_only_start_value_is_not_a_midnight_start():
+    result, warnings = build_appointment(
+        appt(date_raw="11/24", start_raw="11/25"), default_year=2026, path="p"
+    )
+    assert result.start is None
+    assert result.date == dt.date(2026, 11, 24)
+    assert [(w.code, w.path) for w in warnings] == [(WarningCode.UNPARSEABLE_DATE, "p.start")]
+
+
+def test_date_only_end_value_is_not_a_midnight_end():
+    result, warnings = build_appointment(
+        appt(
+            kind=AppointmentKind.WINDOW,
+            date_raw="11/24",
+            start_raw="08:00",
+            end_raw="11/25",
+        ),
+        default_year=2026,
+        path="p",
+    )
+    assert result.start == dt.datetime(2026, 11, 24, 8, 0)
+    assert result.end is None
+    assert result.date is None
+    assert [(w.code, w.path) for w in warnings] == [(WarningCode.UNPARSEABLE_DATE, "p.end")]
