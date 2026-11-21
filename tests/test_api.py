@@ -172,3 +172,15 @@ def test_unexpected_error_returns_generic_500():
         "detail": "An unexpected error occurred.",
     }
     assert "secret internal detail" not in response.text
+
+
+def test_openapi_declares_extract_contract():
+    schema = client_for(FakeExtractor()).get("/openapi.json").json()
+    operation = schema["paths"]["/v1/extract"]["post"]
+    content = operation["requestBody"]["content"]["multipart/form-data"]["schema"]
+    if "$ref" in content:
+        name = content["$ref"].rsplit("/", 1)[-1]
+        content = schema["components"]["schemas"][name]
+    assert content["required"] == ["file"]
+    assert "file" in content["properties"]
+    assert set(operation["responses"]) >= {"200", "400", "413", "422", "429", "500", "502"}

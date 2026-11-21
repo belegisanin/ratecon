@@ -12,7 +12,16 @@ with one complete example in `docs/example_response.json`.
 
 ## Current status
 
-This is a library today — there is **no HTTP route yet**. What works now:
+`POST /v1/extract` is live: upload a PDF as the multipart form field `file` and
+receive the JSON envelope described in [docs/schema.md](docs/schema.md).
+
+```bash
+uv run uvicorn ratecon.main:app --reload
+# in another terminal:
+curl -F "file=@rate_con.pdf" http://localhost:8000/v1/extract
+```
+
+What works now:
 
 - **PDF validation and text-layer detection** (`ratecon.pdf`): checks the `%PDF`
   magic bytes, size and page limits, and encryption, then extracts text when a
@@ -27,9 +36,9 @@ This is a library today — there is **no HTTP route yet**. What works now:
   whether a warning has severity `warning` or `error`. Missing values stay
   `null`, money is a decimal string, and `schema_version` is `1.0`.
 
-Next: the `/v1/` API layer and a concrete Gemini provider. There is currently no
-HTTP layer and no real provider implementation — only the `Extractor` protocol
-and a fake provider used by tests.
+The provider hook is unconfigured until the Gemini provider lands: today there
+is only the `Extractor` protocol and a fake provider used by tests, so live
+extraction needs a provider wired in through dependency injection.
 
 ## Commands
 

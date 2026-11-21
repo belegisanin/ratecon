@@ -45,7 +45,8 @@ must write `null` explicitly rather than skip a field.
    The model is instructed not to infer, and the public JSON always contains every
    field, so integrators never need to check for missing keys.
 2. **Stable envelope, evolving data.** `schema_version`, `id`, `status`,
-   `needs_review`, `meta`, `warnings`, `data` and `evidence` are the contract.
+   `needs_review`, `meta`, `warnings` and `data` are the live contract;
+   `evidence` is part of the model but deferred and omitted from responses.
    Fields inside `data` evolve under `schema_version`.
 3. **Agreed money and conditional money are different things.**
    See [Money](#money).
@@ -70,6 +71,27 @@ must write `null` explicitly rather than skip a field.
 | Quantities | Weight, miles, temperature and percentages are JSON numbers. Money is the only string-encoded number. |
 | Stops | Array with explicit 1-based `sequence`. Multi-stop loads are normal. |
 | References | `{type, value, label}` list. Brokers use many names for the same thing. `label` holds the original name when `type` is `other`. |
+
+## HTTP API
+
+`POST /v1/extract` accepts a PDF as the multipart form field `file`. Success is
+HTTP 200 with the [envelope](#envelope) below (`schema_version`, `id`, `status`,
+`needs_review`, `meta`, `warnings`, `data`). Doubtful extractions still return
+200 with `needs_review: true`. Evidence is deferred; the key is omitted from
+every response.
+
+Errors are RFC 9457 problem documents (`application/problem+json`) with `type`,
+`title`, `status` and `detail`. The operation declares these responses in
+`/openapi.json`:
+
+| Status | When |
+|---|---|
+| `400` | Upload is not a PDF, or the multipart request is invalid. |
+| `413` | Upload exceeds `RATECON_MAX_UPLOAD_BYTES`. |
+| `422` | PDF has too many pages or is encrypted. |
+| `429` | Provider rate-limited the request. |
+| `500` | Unexpected internal error. |
+| `502` | Extraction provider failed. |
 
 ## Envelope
 
@@ -131,18 +153,20 @@ Severities are defaults. The validation layer owns the final choice.
 
 `evidence` maps a dotted path to the source of a value:
 `{ "data.rate.total": { "page": 1, "snippet": "Total Rate: $1,850.00" } }`.
-It makes human review much faster but costs tokens and clutter, so it is only
-returned when the client asks for it (`?include=evidence`). When not requested the
-key is omitted from the response (exclude it in the route).
+It makes human review much faster but costs tokens and clutter. Evidence is
+deferred in this plan: the `evidence` key is omitted from every response, and the
+`?include=evidence` query parameter is currently ignored.
 
 Accessorial terms are the exception: they always carry `source_text`.
 
 ### Errors
 
 Rejected input (not a PDF, too large, too many pages, encrypted) is an HTTP error,
-not an extraction result. Use RFC 9457 problem-details (`application/problem+json`).
-Planned statuses: `400` (not a PDF), `413` (too large), `422` (too many pages or
-encrypted), `429` (rate limited), `502` (provider failed).
+not an extraction result. Errors use RFC 9457 problem documents
+(`application/problem+json`) with `type`, `title`, `status` and `detail`; see
+[HTTP API](#http-api) for the declared responses. Live statuses: `400` (not a
+PDF or invalid request), `413` (too large), `422` (too many pages or encrypted),
+`429` (rate limited), `500` (unexpected error), `502` (provider failed).
 
 ## `data` sections
 

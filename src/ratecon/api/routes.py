@@ -18,7 +18,37 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 ExtractorDep = Annotated[Extractor, Depends(get_extractor)]
 
 
-@router.post("/extract", response_model=ExtractionResponse, response_model_exclude={"evidence"})
+@router.post(
+    "/extract",
+    response_model=ExtractionResponse,
+    response_model_exclude={"evidence"},
+    responses={
+        400: {
+            "description": "Not a PDF or invalid multipart request.",
+            "content": {"application/problem+json": {}},
+        },
+        413: {
+            "description": "PDF exceeds the configured size cap.",
+            "content": {"application/problem+json": {}},
+        },
+        422: {
+            "description": "PDF has too many pages or is encrypted.",
+            "content": {"application/problem+json": {}},
+        },
+        429: {
+            "description": "Provider rate limited the request.",
+            "content": {"application/problem+json": {}},
+        },
+        500: {
+            "description": "Unexpected internal error.",
+            "content": {"application/problem+json": {}},
+        },
+        502: {
+            "description": "Extraction provider failed.",
+            "content": {"application/problem+json": {}},
+        },
+    },
+)
 async def extract_endpoint(
     file: UploadFile,
     settings: SettingsDep,
