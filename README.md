@@ -20,7 +20,7 @@ Requires Python 3.13+ and [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync
 cp .env.example .env
-uv run uvicorn ratecon.main:app --reload
+uv run uvicorn ratecon.main:app --reload --no-access-log
 ```
 
 Extraction uses the Gemini provider, which is an explicit opt-in: an API key alone is not enough. Add these two lines to your `.env` before sending PDFs:
@@ -82,8 +82,17 @@ All configuration comes from `RATECON_*` environment variables (see `src/ratecon
 | `RATECON_EXTRACTION_PROVIDER` | none | Set to `gemini` to enable the Gemini provider (explicit opt-in). |
 | `RATECON_GEMINI_API_KEY` | none | Gemini API key; required when the provider is `gemini`. |
 | `RATECON_GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini model used for extraction. |
+| `RATECON_LOG_LEVEL` | `INFO` | Log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
+| `RATECON_LOG_FORMAT` | `json` | Log output: `json` (default) or `console`. |
 
 The provider is swappable by config; SDK imports stay confined to their provider module. Mistral may be added later.
+
+## Logging
+
+- Logs are JSON lines on stdout with `timestamp`, `level`, `logger`, `message`, and `request_id`, plus event fields such as `method`, `path`, `status`, `duration_ms`, `error_type`, and the provider's sanitized `status`.
+- `RATECON_LOG_LEVEL` and `RATECON_LOG_FORMAT=console` are for local debugging; keep the default `json` format in deployments.
+- In the default JSON format, exception text is deliberately omitted: logs carry only the exception type, never messages, provider text, document text, or API keys.
+- `GET /health` is a liveness probe returning `{"status": "ok"}` while the process is up; it checks no providers or config.
 
 ## Commands
 
@@ -92,11 +101,13 @@ From the repository root:
 | Command | Purpose |
 |---|---|
 | `uv sync` | Install dependencies into `.venv`. |
-| `uv run uvicorn ratecon.main:app --reload` | Run the dev server. |
+| `uv run uvicorn ratecon.main:app --reload --no-access-log` | Run the dev server. |
 | `uv run pytest` | Run tests; live-provider tests are excluded by default. |
 | `uv run pytest -m live` | Run the manually-triggered live-provider checks. |
 | `uv run ruff check .` | Lint. |
 | `uv run ruff format .` | Format; use `uv run ruff format --check .` to check without writing. |
+
+Uvicorn's access log is disabled in these commands because the app emits one structured `request.completed` event per HTTP request instead.
 
 The default test suite never calls a live LLM API — it uses the fake provider in `tests/fakes.py`.
 
