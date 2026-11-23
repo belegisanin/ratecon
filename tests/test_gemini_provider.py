@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import base64
 import os
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from google.genai import errors as genai_errors
+from google.genai.interactions import CreateModelInteraction, Interaction  # test-only SDK import
 from pydantic import SecretStr
 
 from ratecon.api.deps import get_extractor
@@ -65,8 +65,9 @@ class _FakeClientFactory:
         response: Any = None,
     ) -> None:
         if response is None:
-            text = extracted_example().model_dump_json() if output_text is None else output_text
-            response = SimpleNamespace(output_text=text)
+            response = _sdk_response(
+                extracted_example().model_dump_json() if output_text is None else output_text
+            )
         self.client = _FakeClient(_FakeInteractions(response, error))
 
     def __call__(self) -> _FakeClient:
@@ -79,6 +80,27 @@ class _FakeClientFactory:
 
 def _extractor(factory: _FakeClientFactory) -> GeminiExtractor:
     return GeminiExtractor(api_key=API_KEY, model=MODEL, client_factory=factory)
+
+
+def _sdk_response(text: str | None) -> Interaction:
+    steps = (
+        []
+        if text is None
+        else [{"type": "model_output", "content": [{"type": "text", "text": text}]}]
+    )
+    return Interaction.model_validate({"status": "completed", "steps": steps})
+
+
+def test_fake_response_uses_real_sdk_steps_shape():
+    text = extracted_example().model_dump_json()
+    response = _sdk_response(text)
+    assert isinstance(response, Interaction)
+    assert response.output_text == text
+    assert not hasattr(response, "outputs")
+
+    default_response = _FakeClientFactory().client.interactions._response
+    assert isinstance(default_response, Interaction)
+    assert default_response.output_text == text
 
 
 def test_from_text_sends_expected_request():
@@ -133,6 +155,21 @@ def test_from_pdf_sends_expected_request():
     assert document["data"] == base64.b64encode(pdf).decode("ascii")
     assert instruction["type"] == "text"
     assert "rate confirmation" in instruction["text"].lower()
+
+
+def test_request_kwargs_validate_against_sdk_create_model_interaction():
+    factory = _FakeClientFactory()
+    _extractor(factory).from_pdf(b"%PDF-1.4 synthetic")
+
+    params = CreateModelInteraction.model_validate(factory.calls[0])
+    dumped = params.model_dump(exclude_none=True, by_alias=True)
+    assert dumped["store"] is False
+    assert dumped["response_format"] == {
+        "type": "text",
+        "mime_type": "application/json",
+        "schema": ExtractedRateConfirmation.model_json_schema(),
+    }
+    assert [block["type"] for block in dumped["input"]] == ["document", "text"]
 
 
 def test_rate_limit_api_error_maps_to_provider_rate_limited():
