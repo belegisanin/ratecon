@@ -230,3 +230,36 @@ def test_openapi_declares_extract_contract():
     assert set(operation["responses"]) >= {"200", *error_codes}
     for code in error_codes:
         assert "application/problem+json" in operation["responses"][code]["content"]
+
+
+def test_openapi_does_not_advertise_deferred_evidence():
+    schema = client_for(FakeExtractor()).get("/openapi.json").json()
+    component = schema["components"]["schemas"]["ExtractionResponseWire"]
+
+    assert "evidence" not in component["properties"]
+    assert "ExtractionResponseWithEvidence" not in schema["components"]["schemas"]
+    assert set(component["properties"]) == {
+        "schema_version",
+        "id",
+        "status",
+        "needs_review",
+        "meta",
+        "warnings",
+        "data",
+    }
+
+
+def test_live_response_fields_are_unchanged():
+    response = client_for(FakeExtractor()).post(
+        "/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")}
+    )
+    assert set(response.json()) == {
+        "schema_version",
+        "id",
+        "status",
+        "needs_review",
+        "meta",
+        "warnings",
+        "data",
+    }
+    assert "evidence" not in response.json()

@@ -155,7 +155,9 @@ Severities are defaults. The validation layer owns the final choice.
 `{ "data.rate.total": { "page": 1, "snippet": "Total Rate: $1,850.00" } }`.
 It makes human review much faster but costs tokens and clutter. Evidence is
 deferred in this plan: the `evidence` key is omitted from every response, and the
-`?include=evidence` query parameter is currently ignored.
+`?include=evidence` query parameter is currently ignored. The `/openapi.json`
+`ExtractionResponseWire` component (schema `title`: `ExtractionResponse`) describes
+the wire model and therefore has no `evidence` property; runtime JSON is unchanged.
 
 Accessorial terms are the exception: they always carry `source_text`.
 
