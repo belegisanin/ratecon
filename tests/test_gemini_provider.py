@@ -181,6 +181,20 @@ def test_transport_error_maps_to_provider_error():
     assert "SECRET TRANSPORT DETAIL" not in str(exc_info.value)
 
 
+def test_transport_error_types_survive_missing_sdk_transport_modules(monkeypatch):
+    import ratecon.extraction.providers.gemini as gemini_provider
+
+    monkeypatch.setattr(genai_errors, "httpx", None, raising=False)
+    monkeypatch.setattr(genai_errors, "httpx2", None, raising=False)
+
+    assert gemini_provider._transport_error_types() == (OSError,)
+    with pytest.raises(ProviderError) as exc_info:
+        gemini_provider.GeminiExtractor(
+            api_key=API_KEY, model=MODEL, client_factory=_FakeClientFactory(error=OSError("secret"))
+        ).from_text("irrelevant")
+    assert str(exc_info.value) == "Extraction provider failed."
+
+
 @pytest.mark.parametrize(
     "output_text",
     ["", "not-json{", "{}"],

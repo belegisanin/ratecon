@@ -27,13 +27,18 @@ _RATE_LIMIT_CODES = frozenset({"rate_limit_exceeded", "quota_exceeded", "too_man
 _TEXT_DELIMITER_START = "<<<UNTRUSTED_DOCUMENT_TEXT>>>"
 _TEXT_DELIMITER_END = "<<<END_UNTRUSTED_DOCUMENT_TEXT>>>"
 
+
 # The SDK may use httpx or its httpx2 fork; collect the transport error types it
 # can surface from the SDK's own modules without importing either transport here.
-_TRANSPORT_ERRORS: tuple[type[BaseException], ...] = (OSError,)  # covers TimeoutError
-for _module in (genai_errors.httpx, genai_errors.httpx2):
-    _http_error = getattr(_module, "HTTPError", None)
-    if isinstance(_http_error, type) and issubclass(_http_error, BaseException):
-        _TRANSPORT_ERRORS += (_http_error,)
+def _transport_error_types() -> tuple[type[BaseException], ...]:
+    """Return transport error classes the installed SDK can surface."""
+    error_types: list[type[BaseException]] = [OSError]
+    for module_name in ("httpx", "httpx2"):
+        module = getattr(genai_errors, module_name, None)
+        error_class = getattr(module, "HTTPError", None)
+        if isinstance(error_class, type) and issubclass(error_class, BaseException):
+            error_types.append(error_class)
+    return tuple(error_types)
 
 
 def _has_rate_limit_code(value: Any) -> bool:
@@ -137,7 +142,7 @@ class GeminiExtractor(Extractor):
                     },
                     store=False,
                 )
-        except (*_TRANSPORT_ERRORS, genai_errors.APIError) as exc:
+        except (*_transport_error_types(), genai_errors.APIError) as exc:
             raise _map_provider_error(exc) from None
 
         output_text = getattr(interaction, "output_text", None)
