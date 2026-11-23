@@ -2,73 +2,126 @@
 
 # ratecon
 
-FastAPI service that turns load rate confirmation PDFs into structured JSON.
+*Turn load rate confirmation PDFs into structured, review-ready JSON*
 
 [![stars](https://img.shields.io/github/stars/belegisanin/ratecon?style=for-the-badge)](https://github.com/belegisanin/ratecon/stargazers)
-![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/python-3.13%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.165%2B-009485?style=for-the-badge&logo=fastapi&logoColor=white)
+![Schema](https://img.shields.io/badge/schema-1.0-blue?style=for-the-badge)
+
+[Overview](#overview) • [Features](#features) • [How it works](#how-it-works) • [Getting started](#getting-started) • [API](#api) • [Configuration](#configuration) • [Development](#development) • [Resources](#resources)
 
 </div>
 
-## What is this?
+## Overview
 
-`ratecon` accepts a rate confirmation PDF over a versioned HTTP API (`POST /v1/extract`) and returns load and rate details, stops, accessorial terms, and warnings as JSON. It extracts from the PDF text layer first and falls back to an LLM vision path for scans or when the text result fails validation. The result is normalized into a stable, versioned schema (`schema_version` `1.0`) designed for TMS and invoicing systems, with machine-readable warnings and a `needs_review` flag for human review.
+`ratecon` is a FastAPI service that accepts a rate confirmation PDF and returns structured JSON for TMS, invoicing, and audit workflows. It reads the PDF text layer first, falls back to an LLM vision path for scans or when the text result fails validation, and normalizes the result into a stable, versioned schema (`schema_version` `1.0`).
 
-## Quick Start
+The API contract is the product: every response carries machine-readable warnings and a `needs_review` flag, so downstream systems can act on confident extractions and route doubtful ones to a human.
+
+> [!IMPORTANT]
+> This repository is under active development. The response envelope, public field names, and route paths are versioned contracts; changes to them require a schema version bump.
+
+## Features
+
+- **Text-first extraction** — uses pdfplumber for the text layer; scans and invalid text results escalate to Gemini vision.
+- **Stable, versioned output** — a typed Pydantic schema with money as decimal strings, ISO 8601 dates, and `null` for anything that cannot be read.
+- **Machine-readable warnings** — validation rules flag missing totals, bad sequences, impossible dates, unparseable values, and more without failing the request.
+- **Human-review signal** — `needs_review` is `true` when any warning has severity `warning` or `error`.
+- **Untrusted-document handling** — upload caps, page caps, `%PDF` magic-byte checks, and provider instructions that ignore instructions embedded in the document.
+- **Safe errors and logs** — RFC 9457 problem responses and structured JSON logs that never expose document text, provider messages, or API keys.
+- **Swappable providers** — the pipeline is provider-agnostic; SDK imports stay inside their provider module. Gemini is currently supported.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[PDF upload] --> B{Valid PDF?}
+    B -- no --> X[RFC 9457 problem]
+    B -- yes --> C{Text layer?}
+    C -- yes --> D[Text extraction]
+    D --> E{Validation errors?}
+    C -- no --> F[Gemini vision]
+    E -- yes --> F
+    E -- no --> G[Normalization + warnings]
+    F --> G
+    G --> H[Structured JSON response]
+```
+
+Text-to-vision escalation adds a `TEXT_PATH_ESCALATED` info warning; it does not by itself set `needs_review`. Blocking PDF and provider calls run through a thread pool, and all endpoints are async.
+
+## Getting started
 
 Requires Python 3.13+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
 cp .env.example .env
-uv run uvicorn ratecon.main:app --reload
+uv run uvicorn ratecon.main:app --reload --no-access-log
 ```
 
-Extraction uses the Gemini provider, which is an explicit opt-in: an API key alone is not enough. Add these two lines to your `.env` before sending PDFs:
+> [!IMPORTANT]
+> Extraction is an explicit opt-in: setting an API key alone is not enough. Add both lines to `.env` before sending PDFs:
+>
+> ```dotenv
+> RATECON_EXTRACTION_PROVIDER=gemini
+> RATECON_GEMINI_API_KEY=your-api-key
+> ```
 
-```dotenv
-RATECON_EXTRACTION_PROVIDER=gemini
-RATECON_GEMINI_API_KEY=your-api-key
-```
-
-Then extract a PDF (multipart form field `file`):
+Then upload a PDF using the multipart form field `file`:
 
 ```bash
 curl -F "file=@rate_con.pdf" http://localhost:8000/v1/extract
 ```
 
-Without a configured provider, `/v1/extract` returns HTTP 502. Interactive docs are at `/docs`, and the declared request/response schemas are at `/openapi.json`.
+> [!TIP]
+> Without a configured provider, `/v1/extract` returns HTTP 502. Interactive docs live at `/docs` and the declared schemas at `/openapi.json`.
 
 ## API
 
-`POST /v1/extract` — upload a PDF as the multipart form field `file`. Success is HTTP 200 with this envelope:
+### `POST /v1/extract`
+
+Upload a PDF as multipart form data. A successful extraction returns HTTP 200 with this envelope:
 
 ```json
 {
   "schema_version": "1.0",
-  "id": "ext_...",
+  "id": "ext_0b6f2c1d9e4a4f7e8a1c3d5b7e9f1a2b",
   "status": "completed",
   "needs_review": false,
-  "meta": { "method": "text", "provider": "gemini", "model": "...", "page_count": 2, "processing_ms": 4210 },
+  "meta": {
+    "method": "text",
+    "provider": "gemini",
+    "model": "gemini-3.1-flash-lite",
+    "page_count": 2,
+    "processing_ms": 4210
+  },
   "warnings": [],
-  "data": { "...": "..." }
+  "data": { "load_number": "ABC-12345", "rate": { "total": "1850.00" } }
 }
 ```
 
-- `meta.method` is `text` or `vision`; a text-to-vision escalation adds a `TEXT_PATH_ESCALATED` info warning.
-- `needs_review` is `true` when any warning has severity `warning` or `error`. Doubtful extractions still return 200.
-- Missing values are always `null`, never guessed. Money is a decimal **string** (`"1900.00"`), dates are ISO 8601, and quantities are JSON numbers.
-- Agreed charges live in `rate.line_items` (they sum to `rate.total`); conditional charges such as detention live in `accessorial_terms`.
+- `meta.method` is `text` or `vision`; `meta` also reports the provider, model, page count, and processing time.
+- Missing values are always `null` — never guessed. Money is a decimal string, dates are ISO 8601, quantities are JSON numbers.
+- Agreed charges live in `data.rate.line_items`; conditional charges such as detention live in `data.accessorial_terms`.
+- `status` is currently always `completed`. Extraction doubts are expressed through `warnings` and `needs_review`, not HTTP errors.
 
-Rejected input is an RFC 9457 problem document (`application/problem+json`), not an extraction result:
+### `GET /health`
+
+A liveness probe returning `{"status": "ok"}` while the process is up. It does not check configuration or provider availability.
+
+### Errors
+
+Rejected input and provider failures return an RFC 9457 problem document (`application/problem+json`) with `type`, `title`, `status`, and `detail`.
 
 | Status | When |
 |---|---|
 | `400` | Upload is not a PDF, or the multipart request is invalid. |
 | `413` | Upload exceeds `RATECON_MAX_UPLOAD_BYTES`. |
-| `422` | PDF has too many pages or is encrypted. |
+| `422` | PDF has too many pages, or is encrypted. |
 | `429` | Provider rate-limited the request. |
 | `500` | Unexpected internal error. |
-| `502` | Extraction provider failed or is not configured. |
+| `502` | Extraction provider failed, is unsupported, or is not configured. |
 
 ## Configuration
 
@@ -79,86 +132,67 @@ All configuration comes from `RATECON_*` environment variables (see `src/ratecon
 | `RATECON_MAX_UPLOAD_BYTES` | `10000000` | Maximum accepted upload size in bytes. |
 | `RATECON_MAX_PAGES` | `20` | Maximum PDF page count. |
 | `RATECON_MIN_TEXT_CHARS` | `100` | Non-whitespace characters required to treat a PDF as having a text layer. |
-| `RATECON_EXTRACTION_PROVIDER` | none | Set to `gemini` to enable the Gemini provider (explicit opt-in). |
+| `RATECON_EXTRACTION_PROVIDER` | none | Set to `gemini` to enable extraction (explicit opt-in). |
 | `RATECON_GEMINI_API_KEY` | none | Gemini API key; required when the provider is `gemini`. |
 | `RATECON_GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini model used for extraction. |
+| `RATECON_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
+| `RATECON_LOG_FORMAT` | `json` | `json` for production, `console` for local debugging. |
 
-The provider is swappable by config; SDK imports stay confined to their provider module. Mistral may be added later.
+## Observability
 
-## Commands
+Logs are JSON lines on stdout with `timestamp`, `level`, `logger`, `message`, and `request_id`, plus per-request fields such as `method`, `path`, `status`, `duration_ms`, and `error_type`. Each HTTP request emits one structured `request.completed` event.
 
-From the repository root:
+> [!NOTE]
+> Exception text, provider messages, document text, and API keys are deliberately omitted from logs and error responses. Use `RATECON_LOG_FORMAT=console` when debugging locally, and keep the default `json` format in deployments.
+
+## Development
 
 | Command | Purpose |
 |---|---|
 | `uv sync` | Install dependencies into `.venv`. |
-| `uv run uvicorn ratecon.main:app --reload` | Run the dev server. |
-| `uv run pytest` | Run tests; live-provider tests are excluded by default. |
-| `uv run pytest -m live` | Run the manually-triggered live-provider checks. |
+| `uv run uvicorn ratecon.main:app --reload --no-access-log` | Run the dev server. |
+| `uv run pytest` | Run tests; live-provider checks are excluded by default. |
+| `uv run pytest -m live` | Run manually triggered live-provider checks. |
 | `uv run ruff check .` | Lint. |
-| `uv run ruff format .` | Format; use `uv run ruff format --check .` to check without writing. |
+| `uv run ruff format .` | Format; use `uv run ruff format --check .` to check only. |
+| `uv add <pkg>` | Add a dependency (`uv add --dev <pkg>` for dev tools). |
 
-The default test suite never calls a live LLM API — it uses the fake provider in `tests/fakes.py`.
+Uvicorn's access log is disabled in the commands above because the app emits its own structured request event. The default test suite never calls a live LLM API; it uses the fake provider in `tests/fakes.py` and synthetic PDFs generated by `tests/fixtures/pdf_factory.py`.
 
-## Project Structure
+> [!WARNING]
+> Never commit real rate confirmations, customer data, or API keys. Test PDFs must be synthetic or fully redacted, and secrets belong in the gitignored `.env`.
 
-```
+### Project structure
+
+```text
 ratecon/
 ├── docs/
-│   ├── plans/
-│   ├── example_response.json
-│   └── schema.md
-├── src/
-│   └── ratecon/
-│       ├── api/             # HTTP routes, dependencies, error handlers
-│       ├── extraction/      # text/vision pipeline and providers/
-│       ├── normalize/       # LLM values -> public schema
-│       ├── pdf/             # validation and text-layer detection
-│       ├── schemas/         # public and extraction models
-│       ├── validation/      # warnings and needs_review
-│       ├── config.py
-│       └── main.py
+│   ├── example_response.json     # Complete, valid example response
+│   └── schema.md                 # Response contract and design rationale
+├── src/ratecon/
+│   ├── api/                      # Routes, dependencies, error handlers, middleware
+│   ├── extraction/               # Text/vision pipeline and providers/
+│   ├── normalize/                # LLM values -> public schema
+│   ├── pdf/                      # Validation and text-layer detection
+│   ├── schemas/                  # Public and extraction models
+│   ├── validation/               # Warning rules and needs_review
+│   ├── config.py
+│   └── main.py
 ├── tests/
-│   ├── fixtures/            # synthetic PDF factory
-│   ├── fakes.py             # fake provider, no live calls
+│   ├── fixtures/                 # Synthetic PDF factory and extraction fixtures
+│   ├── fakes.py                  # Fake provider, no live calls
 │   └── test_*.py
 ├── .env.example
-├── .gitignore
-├── .python-version
-├── AGENTS.md
 ├── pyproject.toml
 └── uv.lock
 ```
 
-## Documentation
+## Resources
 
 | Resource | Description |
 |---|---|
-| [docs/schema.md](docs/schema.md) | Response contract, field conventions, warning codes, and design rationale. |
-| [docs/example_response.json](docs/example_response.json) | One complete, valid response; kept in sync with the public schema. |
-| [.env.example](.env.example) | Configuration template with all `RATECON_*` variables. |
-| [AGENTS.md](AGENTS.md) | Architecture, commands, conventions, and privacy rules for contributors. |
-
-## Test data and privacy
-
-Test PDFs live in `tests/fixtures/` and are generated in-test from a synthetic factory, not captured documents. Never commit real rate confirmations or customer data.
-
-## Contributing
-
-Follow the conventions in [AGENTS.md](AGENTS.md). Add regression tests using the fake provider, keep fixtures synthetic, and never commit API keys. Run `uv run ruff check . && uv run ruff format .` and `uv run pytest` before opening a PR.
-
-<a href="https://github.com/belegisanin/ratecon/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=belegisanin/ratecon" />
-</a>
-
-## License
-
-No license has been published for this repository yet.
-
----
-
-<div align="center">
-
-[![Star History Chart](https://api.star-history.com/svg?repos=belegisanin/ratecon&type=Date)](https://star-history.com/#belegisanin/ratecon&Date)
-
-</div>
+| [docs/schema.md](docs/schema.md) | Field conventions, warning codes, and schema design rationale. |
+| [docs/example_response.json](docs/example_response.json) | A complete response kept in sync with the public schema. |
+| [.env.example](.env.example) | Configuration template with every `RATECON_*` variable. |
+| [AGENTS.md](AGENTS.md) | Architecture, conventions, commands, and privacy rules. |
+| `/docs` and `/openapi.json` | Interactive API documentation and OpenAPI schema on a running server. |

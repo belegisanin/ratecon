@@ -85,7 +85,7 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RateconError)
     async def ratecon_error_handler(request: Request, exc: RateconError) -> JSONResponse:
         type_uri, title, status, detail = _ERROR_MAP[type(exc)]
-        logger.warning("Ratecon error: %s", type(exc).__name__, exc_info=exc)
+        logger.warning("ratecon_error", extra={"error_type": type(exc).__name__}, exc_info=exc)
         return problem_response(status, type_uri, title, detail)
 
     @app.exception_handler(RequestValidationError)
@@ -98,6 +98,7 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResponse:
+        logger.error("unexpected_error", extra={"error_type": type(exc).__name__}, exc_info=exc)
         return problem_response(
             500,
             "urn:ratecon:error:internal-error",
