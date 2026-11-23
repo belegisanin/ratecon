@@ -19,7 +19,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
 from ratecon.schemas.enums import (
     AccessorialType,
@@ -299,7 +299,14 @@ class Evidence(BaseModel):
     snippet: str
 
 
-class ExtractionResponse(BaseModel):
+class ExtractionResponseWire(BaseModel):
+    """The live wire envelope: exactly the fields serialized in every response.
+
+    Advertised in OpenAPI under the title ``ExtractionResponse``.
+    """
+
+    model_config = ConfigDict(title="ExtractionResponse")
+
     schema_version: str = SCHEMA_VERSION
     id: str = Field(default_factory=lambda: f"ext_{uuid4().hex}")
     status: ExtractionStatus
@@ -310,8 +317,15 @@ class ExtractionResponse(BaseModel):
     meta: ExtractionMeta
     warnings: list[ExtractionWarning] = Field(default_factory=list)
     data: RateConfirmationData | None
+
+
+class ExtractionResponse(ExtractionResponseWire):
+    """Internal superset that also carries the deferred ``evidence`` field."""
+
+    model_config = ConfigDict(title="ExtractionResponseWithEvidence")
+
     evidence: dict[str, Evidence] | None = Field(
         None,
-        description="Per-field source snippets keyed by dotted path. Only returned when the "
-        "client asks for it (include=evidence); omitted from the response otherwise.",
+        description="Per-field source snippets keyed by dotted path. Evidence is deferred: "
+        "the evidence key is omitted from every response.",
     )
