@@ -1,25 +1,38 @@
 # Git metadata
 .git
 .gitignore
+.gitattributes
+.github
 
 # Secrets and local env files must never enter the build context
 .env
 .env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/.netrc
+**/.npmrc
+**/.pypirc
 
 # Python caches, bytecode, and local virtualenvs
 .venv
-__pycache__
-*.py[cod]
+**/__pycache__
+**/*.py[cod]
 .pytest_cache
 .ruff_cache
 .mypy_cache
 .coverage
 htmlcov
+build
+dist
+**/*.egg-info
 
 # Local tooling and docs not needed for the image.
 # Keep example_response.json: tests/test_mapping.py reads it in the test stage.
 .agents
 .superpowers
+.vscode
+.idea
 docs/*
 !docs/example_response.json
 skills-lock.json
