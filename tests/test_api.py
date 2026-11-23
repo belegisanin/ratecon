@@ -1,3 +1,8 @@
+import io
+import json
+import logging
+import re
+import sys
 from collections.abc import Iterator
 
 import pytest
@@ -6,6 +11,7 @@ from fastapi.testclient import TestClient
 from ratecon.api.deps import get_extractor, get_settings
 from ratecon.config import Settings
 from ratecon.errors import ProviderError, ProviderRateLimited
+from ratecon.logging import configure_logging
 from ratecon.main import app
 from tests.fakes import FakeExtractor
 from tests.fixtures.extractions import extracted_example
@@ -18,6 +24,20 @@ PDF = text_pdf(["RATE CONFIRMATION", "Load ABC-123", "Total $1,850.00", "x" * 20
 def clear_overrides() -> Iterator[None]:
     yield
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def restore_root_logger() -> Iterator[None]:
+    root = logging.getLogger()
+    handlers, level = list(root.handlers), root.level
+    yield
+    for handler in list(root.handlers):
+        if getattr(handler, "_ratecon_handler", False):
+            root.removeHandler(handler)
+    for handler in handlers:
+        if handler not in root.handlers:
+            root.addHandler(handler)
+    root.setLevel(level)
 
 
 def client_for(fake: FakeExtractor, settings: Settings | None = None) -> TestClient:
@@ -199,6 +219,44 @@ def test_provider_error_details_are_fixed(error, expected_detail):
     assert "sk-SECRET" not in response.text
     assert "raw provider text" not in response.text
     assert "quota body" not in response.text
+
+
+def test_error_logs_are_structured_without_leaking_secret(monkeypatch, restore_root_logger):
+    stream = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", stream)
+    configure_logging("INFO", "json")
+    fake = FakeExtractor(text_error=ProviderError("sk-SECRET raw provider text"))
+    response = client_for(fake).post(
+        "/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")}
+    )
+
+    assert response.status_code == 502
+    entries = [json.loads(line) for line in stream.getvalue().splitlines()]
+    error_logs = [entry for entry in entries if entry["message"] == "ratecon_error"]
+    assert len(error_logs) == 1
+    assert error_logs[0]["error_type"] == "ProviderError"
+    assert error_logs[0]["exception_type"] == "ProviderError"
+    assert re.fullmatch(r"[0-9a-f]{32}", error_logs[0]["request_id"])
+    assert "sk-SECRET" not in stream.getvalue()
+    assert "raw provider text" not in stream.getvalue()
+
+
+def test_extract_contract_is_unchanged_by_logging():
+    response = client_for(FakeExtractor()).post(
+        "/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")}
+    )
+    body = response.json()
+    assert response.status_code == 200
+    assert body["schema_version"] == "1.0"
+    assert set(body) == {
+        "schema_version",
+        "id",
+        "status",
+        "needs_review",
+        "meta",
+        "warnings",
+        "data",
+    }
 
 
 def test_unexpected_error_returns_generic_500():

@@ -149,7 +149,7 @@ class GeminiExtractor(Extractor):
             # Log only a sanitized status; never the raw SDK error, message, or key.
             code = getattr(exc, "code", None)
             status = code if isinstance(code, int) and not isinstance(code, bool) else "unknown"
-            logger.warning("Gemini request failed (status=%s)", status)
+            logger.warning("gemini_request_failed", extra={"status": status})
             raise _map_provider_error(exc) from None
 
         output_text = getattr(interaction, "output_text", None)

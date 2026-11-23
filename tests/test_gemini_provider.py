@@ -284,7 +284,7 @@ def test_provider_failure_logs_sanitized_status_not_raw_error(caplog):
     assert str(exc_info.value) == "Extraction provider failed."
     assert secret not in caplog.text
     assert API_KEY not in caplog.text
-    assert "503" in caplog.text
+    assert any(getattr(r, "status", None) == 503 for r in caplog.records)
     assert all(record.exc_info is None for record in caplog.records)
 
 
@@ -305,7 +305,7 @@ def test_provider_failure_without_int_code_logs_unknown_status(error, caplog):
     ):
         _extractor(factory).from_text("irrelevant")
 
-    assert "unknown" in caplog.text
+    assert any(getattr(r, "status", None) == "unknown" for r in caplog.records)
     assert "SECRET" not in caplog.text
     assert API_KEY not in caplog.text
     assert all(record.exc_info is None for record in caplog.records)
