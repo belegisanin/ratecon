@@ -1,0 +1,27 @@
+# Git metadata
+.git
+.gitignore
+
+# Secrets and local env files must never enter the build context
+.env
+.env.*
+
+# Python caches, bytecode, and local virtualenvs
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+
+# Local tooling and docs not needed for the image.
+# Keep example_response.json: tests/test_mapping.py reads it in the test stage.
+.agents
+.superpowers
+docs/*
+!docs/example_response.json
+skills-lock.json
+Dockerfile
+.dockerignore
