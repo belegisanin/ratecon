@@ -12,7 +12,7 @@ from ratecon.schemas.public import SCHEMA_VERSION
 
 
 def create_app() -> FastAPI:
-    """Build the versioned extraction API application."""
+    """Build the versioned extraction API application, plus an unversioned liveness route."""
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_format)
     app = FastAPI(title="ratecon", version=SCHEMA_VERSION)

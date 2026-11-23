@@ -259,7 +259,10 @@ def test_extract_contract_is_unchanged_by_logging():
     }
 
 
-def test_unexpected_error_returns_generic_500():
+def test_unexpected_error_returns_generic_500(monkeypatch, restore_root_logger):
+    stream = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", stream)
+    configure_logging("INFO", "json")
     fake = FakeExtractor(text_error=ValueError("secret internal detail"))
     app.dependency_overrides[get_extractor] = lambda: fake
     with TestClient(app, raise_server_exceptions=False) as client:
@@ -273,6 +276,12 @@ def test_unexpected_error_returns_generic_500():
         "detail": "An unexpected error occurred.",
     }
     assert "secret internal detail" not in response.text
+    entries = [json.loads(line) for line in stream.getvalue().splitlines()]
+    error_logs = [entry for entry in entries if entry["message"] == "unexpected_error"]
+    assert len(error_logs) == 1
+    assert error_logs[0]["error_type"] == "ValueError"
+    assert error_logs[0]["exception_type"] == "ValueError"
+    assert "secret internal detail" not in stream.getvalue()
 
 
 def test_openapi_declares_extract_contract():

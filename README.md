@@ -91,7 +91,7 @@ The provider is swappable by config; SDK imports stay confined to their provider
 
 - Logs are JSON lines on stdout with `timestamp`, `level`, `logger`, `message`, and `request_id`, plus event fields such as `method`, `path`, `status`, `duration_ms`, `error_type`, and the provider's sanitized `status`.
 - `RATECON_LOG_LEVEL` and `RATECON_LOG_FORMAT=console` are for local debugging; keep the default `json` format in deployments.
-- Exception text is deliberately omitted: logs carry only the exception type, never messages, provider text, document text, or API keys.
+- In the default JSON format, exception text is deliberately omitted: logs carry only the exception type, never messages, provider text, document text, or API keys.
 - `GET /health` is a liveness probe returning `{"status": "ok"}` while the process is up; it checks no providers or config.
 
 ## Commands
