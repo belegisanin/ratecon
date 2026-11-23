@@ -5,9 +5,12 @@ from __future__ import annotations
 import base64
 import logging
 import os
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
+from google.genai import _interactions_errors as interactions_errors  # test-only SDK import
 from google.genai import errors as genai_errors
 from google.genai.interactions import CreateModelInteraction, Interaction  # test-only SDK import
 from pydantic import SecretStr
@@ -17,6 +20,7 @@ from ratecon.config import Settings, get_settings
 from ratecon.errors import ProviderError, ProviderRateLimited
 from ratecon.extraction.providers import build_extractor
 from ratecon.extraction.providers.gemini import GeminiExtractor
+from ratecon.main import app
 from ratecon.pdf.document import inspect_pdf
 from ratecon.schemas.extraction import ExtractedRateConfirmation
 from tests.fixtures.extractions import extracted_example
@@ -90,6 +94,16 @@ def _sdk_response(text: str | None) -> Interaction:
         else [{"type": "model_output", "content": [{"type": "text", "text": text}]}]
     )
     return Interaction.model_validate({"status": "completed", "steps": steps})
+
+
+def _interactions_service_unavailable() -> Exception:
+    """Build the Interactions SDK error shape seen during a Gemini 503."""
+    response = SimpleNamespace(status_code=503, request=None)
+    return interactions_errors.InternalServerError(
+        "SECRET RAW PROVIDER MESSAGE",
+        response=response,
+        body={"error": {"code": "service_unavailable"}},
+    )
 
 
 def test_fake_response_uses_real_sdk_steps_shape():
@@ -207,6 +221,39 @@ def test_other_api_error_maps_to_provider_error():
 
     assert str(exc_info.value) == "Extraction provider failed."
     assert "SECRET RAW PROVIDER MESSAGE" not in str(exc_info.value)
+
+
+def test_interactions_server_error_maps_to_provider_error(caplog):
+    factory = _FakeClientFactory(error=_interactions_service_unavailable())
+
+    with (
+        caplog.at_level(logging.WARNING, logger="ratecon.extraction.providers.gemini"),
+        pytest.raises(ProviderError) as exc_info,
+    ):
+        _extractor(factory).from_text("irrelevant")
+
+    assert str(exc_info.value) == "Extraction provider failed."
+    assert "SECRET RAW PROVIDER MESSAGE" not in caplog.text
+    assert any(getattr(record, "status", None) == 503 for record in caplog.records)
+    assert all(record.exc_info is None for record in caplog.records)
+
+
+def test_interactions_server_error_returns_502_from_api():
+    factory = _FakeClientFactory(error=_interactions_service_unavailable())
+    app.dependency_overrides[get_extractor] = lambda: _extractor(factory)
+    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None)
+    pdf = text_pdf(["RATE CONFIRMATION", "Load ABC-123", "Total $1,850.00", "x" * 200])
+
+    try:
+        response = TestClient(app).post(
+            "/v1/extract", files={"file": ("rc.pdf", pdf, "application/pdf")}
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 502
+    assert response.json()["type"] == "urn:ratecon:error:provider-error"
+    assert "SECRET RAW PROVIDER MESSAGE" not in response.text
 
 
 def test_transport_error_maps_to_provider_error():

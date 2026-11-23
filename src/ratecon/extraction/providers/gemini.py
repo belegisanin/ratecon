@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from google import genai
+from google.genai import _interactions_errors as interactions_errors
 from google.genai import errors as genai_errors
 
 from ratecon.errors import ProviderError, ProviderRateLimited
@@ -44,6 +45,28 @@ def _transport_error_types() -> tuple[type[BaseException], ...]:
     return tuple(error_types)
 
 
+def _provider_error_types() -> tuple[type[BaseException], ...]:
+    """Return all SDK/transport error classes the adapter knows how to map."""
+    return (
+        *_transport_error_types(),
+        genai_errors.APIError,
+        interactions_errors.APIError,
+    )
+
+
+def _status_code(exc: BaseException) -> int | str:
+    """Return a sanitized HTTP status for logs, or ``unknown``."""
+    candidates = (
+        getattr(exc, "code", None),
+        getattr(exc, "status_code", None),
+        getattr(getattr(exc, "response", None), "status_code", None),
+    )
+    for value in candidates:
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return "unknown"
+
+
 def _has_rate_limit_code(value: Any) -> bool:
     """Check a status string or nested error body for known rate-limit codes."""
     if isinstance(value, str):
@@ -58,10 +81,12 @@ def _has_rate_limit_code(value: Any) -> bool:
 
 def _is_rate_limited(exc: BaseException) -> bool:
     """Detect rate limiting from status codes and known code strings only."""
-    code = getattr(exc, "code", None)
-    if code == 429 or str(code).strip() == "429":
-        return True
-    if getattr(getattr(exc, "response", None), "status_code", None) == 429:
+    codes = (
+        getattr(exc, "code", None),
+        getattr(exc, "status_code", None),
+        getattr(getattr(exc, "response", None), "status_code", None),
+    )
+    if any(code == 429 or str(code).strip() == "429" for code in codes):
         return True
     return _has_rate_limit_code(getattr(exc, "status", None)) or _has_rate_limit_code(
         getattr(exc, "details", None)
@@ -145,11 +170,9 @@ class GeminiExtractor(Extractor):
                     },
                     store=False,
                 )
-        except (*_transport_error_types(), genai_errors.APIError) as exc:
+        except _provider_error_types() as exc:
             # Log only a sanitized status; never the raw SDK error, message, or key.
-            code = getattr(exc, "code", None)
-            status = code if isinstance(code, int) and not isinstance(code, bool) else "unknown"
-            logger.warning("gemini_request_failed", extra={"status": status})
+            logger.warning("gemini_request_failed", extra={"status": _status_code(exc)})
             raise _map_provider_error(exc) from None
 
         output_text = getattr(interaction, "output_text", None)
