@@ -95,7 +95,8 @@ Liveness is available at `http://localhost:8000/health`. To build an image that 
 docker build --target test -t ratecon-test .
 ```
 
-The toolchain is pinned by default and can be overridden with `--build-arg PYTHON_VERSION=...` and `--build-arg UV_VERSION=...`.
+> [!NOTE]
+> The base images and BuildKit frontend are pinned by digest, so an unchanged Dockerfile and `uv.lock` resolve identical layers on every rebuild. To upgrade, override both the version arg and its matching digest arg — for example `--build-arg PYTHON_VERSION=3.13 --build-arg PYTHON_DIGEST=sha256:...`. Overriding only a version fails the build instead of silently pulling a different image.
 
 ## API
 
