@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import os
 from typing import Any
 
@@ -268,6 +269,46 @@ def test_error_detail_never_leaks_api_key_or_provider_message():
     assert detail == "Extraction provider failed."
     assert secret_key not in detail
     assert provider_message not in detail
+
+
+def test_provider_failure_logs_sanitized_status_not_raw_error(caplog):
+    secret = "SECRET RAW PROVIDER MESSAGE"
+    factory = _FakeClientFactory(error=genai_errors.APIError(503, {"message": secret}))
+
+    with (
+        caplog.at_level(logging.WARNING, logger="ratecon.extraction.providers.gemini"),
+        pytest.raises(ProviderError) as exc_info,
+    ):
+        _extractor(factory).from_text("irrelevant")
+
+    assert str(exc_info.value) == "Extraction provider failed."
+    assert secret not in caplog.text
+    assert API_KEY not in caplog.text
+    assert "503" in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError("SECRET TRANSPORT DETAIL"),
+        genai_errors.APIError(True, {"message": "SECRET RAW PROVIDER MESSAGE"}),
+    ],
+    ids=["transport-error", "bool-code"],
+)
+def test_provider_failure_without_int_code_logs_unknown_status(error, caplog):
+    factory = _FakeClientFactory(error=error)
+
+    with (
+        caplog.at_level(logging.WARNING, logger="ratecon.extraction.providers.gemini"),
+        pytest.raises(ProviderError),
+    ):
+        _extractor(factory).from_text("irrelevant")
+
+    assert "unknown" in caplog.text
+    assert "SECRET" not in caplog.text
+    assert API_KEY not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
 
 
 @pytest.fixture
