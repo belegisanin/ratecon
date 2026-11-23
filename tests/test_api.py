@@ -180,6 +180,27 @@ def test_provider_failures_map_to_problem():
         assert problem["status"] == status
 
 
+@pytest.mark.parametrize(
+    ("error", "expected_detail"),
+    [
+        (ProviderError("sk-SECRET raw provider text"), "Extraction provider failed."),
+        (
+            ProviderRateLimited("sk-SECRET quota body"),
+            "Extraction provider rate limited the request.",
+        ),
+    ],
+)
+def test_provider_error_details_are_fixed(error, expected_detail):
+    fake = FakeExtractor(text_error=error)
+    response = client_for(fake).post(
+        "/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")}
+    )
+    assert response.json()["detail"] == expected_detail
+    assert "sk-SECRET" not in response.text
+    assert "raw provider text" not in response.text
+    assert "quota body" not in response.text
+
+
 def test_unexpected_error_returns_generic_500():
     fake = FakeExtractor(text_error=ValueError("secret internal detail"))
     app.dependency_overrides[get_extractor] = lambda: fake
