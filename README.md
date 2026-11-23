@@ -82,6 +82,8 @@ All configuration comes from `RATECON_*` environment variables (see `src/ratecon
 | `RATECON_EXTRACTION_PROVIDER` | none | Set to `gemini` to enable the Gemini provider (explicit opt-in). |
 | `RATECON_GEMINI_API_KEY` | none | Gemini API key; required when the provider is `gemini`. |
 | `RATECON_GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini model used for extraction. |
+| `RATECON_LOG_LEVEL` | `INFO` | Log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
+| `RATECON_LOG_FORMAT` | `json` | Log output: `json` (default) or `console`. |
 
 The provider is swappable by config; SDK imports stay confined to their provider module. Mistral may be added later.
 
