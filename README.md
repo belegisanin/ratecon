@@ -12,7 +12,16 @@ with one complete example in `docs/example_response.json`.
 
 ## Current status
 
-This is a library today — there is **no HTTP route yet**. What works now:
+`POST /v1/extract` is live: upload a PDF as the multipart form field `file` and
+receive the JSON envelope described in [docs/schema.md](docs/schema.md).
+
+```bash
+uv run uvicorn ratecon.main:app --reload
+# in another terminal:
+curl -F "file=@rate_con.pdf" http://localhost:8000/v1/extract
+```
+
+What works now:
 
 - **PDF validation and text-layer detection** (`ratecon.pdf`): checks the `%PDF`
   magic bytes, size and page limits, and encryption, then extracts text when a
@@ -27,9 +36,11 @@ This is a library today — there is **no HTTP route yet**. What works now:
   whether a warning has severity `warning` or `error`. Missing values stay
   `null`, money is a decimal string, and `schema_version` is `1.0`.
 
-Next: the `/v1/` API layer and a concrete Gemini provider. There is currently no
-HTTP layer and no real provider implementation — only the `Extractor` protocol
-and a fake provider used by tests.
+The provider hook is wired: setting `RATECON_EXTRACTION_PROVIDER=gemini`
+together with `RATECON_GEMINI_API_KEY` enables the Gemini provider for live
+extraction. Provider selection is an explicit opt-in — an API key alone does
+not enable it. Provider rate limits (429s) surface as HTTP 429 and other
+provider failures as HTTP 502; default tests use the fake provider.
 
 ## Commands
 
@@ -58,6 +69,9 @@ for local overrides. Never commit API keys.
 | `RATECON_MAX_UPLOAD_BYTES` | `10000000` | Maximum accepted upload size in bytes. |
 | `RATECON_MAX_PAGES` | `20` | Maximum PDF page count. |
 | `RATECON_MIN_TEXT_CHARS` | `100` | Non-whitespace characters required to treat a PDF as having a text layer. |
+| `RATECON_EXTRACTION_PROVIDER` | none | Set to `gemini` to enable the Gemini extraction provider (explicit opt-in). |
+| `RATECON_GEMINI_API_KEY` | none | Gemini API key; required when the provider is `gemini`. |
+| `RATECON_GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini model used for extraction. |
 
 ## Test data and privacy
 
