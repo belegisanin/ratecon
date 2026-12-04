@@ -2,218 +2,184 @@
 
 # ratecon
 
-*Turn load rate confirmation PDFs into structured, review-ready JSON*
+**Extract structured, review-ready data from freight rate confirmation PDFs.**
 
-[![stars](https://img.shields.io/github/stars/belegisanin/ratecon?style=for-the-badge)](https://github.com/belegisanin/ratecon/stargazers)
-![Python](https://img.shields.io/badge/python-3.13%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.165%2B-009485?style=for-the-badge&logo=fastapi&logoColor=white)
-![Schema](https://img.shields.io/badge/schema-1.0-blue?style=for-the-badge)
+[![CI](https://img.shields.io/github/actions/workflow/status/belegisanin/ratecon/ci.yml?branch=master&style=flat-square&label=CI)](https://github.com/belegisanin/ratecon/actions/workflows/ci.yml)
+![Python 3.13+](https://img.shields.io/badge/Python-3.13%2B-3776AB?style=flat-square&logo=python&logoColor=white)
+![API schema 1.0](https://img.shields.io/badge/API%20schema-1.0-blue?style=flat-square)
+[![MIT](https://img.shields.io/github/license/belegisanin/ratecon?style=flat-square)](LICENSE)
 
-[Overview](#overview) • [Features](#features) • [How it works](#how-it-works) • [Getting started](#getting-started) • [Docker](#docker) • [API](#api) • [Configuration](#configuration) • [Development](#development) • [Resources](#resources)
+[Quick start](#quick-start) · [API](#api) · [Configuration](#configuration) · [Docker](#docker) · [Security](#security-and-deployment) · [Development](#development)
 
 </div>
 
-## Overview
-
-`ratecon` is a FastAPI service that accepts a rate confirmation PDF and returns structured JSON for TMS, invoicing, and audit workflows. It reads the PDF text layer first, falls back to an LLM vision path for scans or when the text result fails validation, and normalizes the result into a stable, versioned schema (`schema_version` `1.0`).
-
-The API contract is the product: every response carries machine-readable warnings and a `needs_review` flag, so downstream systems can act on confident extractions and route doubtful ones to a human.
+`ratecon` is a FastAPI service that turns a load rate confirmation PDF into a stable JSON response for TMS, invoicing, and audit workflows. It reads a PDF's text layer first and uses Gemini vision for scanned documents or when the text result fails validation.
 
 > [!IMPORTANT]
-> This repository is under active development. The response envelope, public field names, and route paths are versioned contracts; changes to them require a schema version bump.
+> **Extraction is not verification.** Review `warnings` and `needs_review` and confirm extracted values against the source document before using them in financial or operational workflows.
 
-## Features
+## Highlights
 
-- **Text-first extraction** — uses pdfplumber for the text layer; scans and invalid text results escalate to Gemini vision.
-- **Stable, versioned output** — a typed Pydantic schema with money as decimal strings, ISO 8601 dates, and `null` for anything that cannot be read.
-- **Machine-readable warnings** — validation rules flag missing totals, bad sequences, impossible dates, unparseable values, and more without failing the request.
-- **Human-review signal** — `needs_review` is `true` when any warning has severity `warning` or `error`.
-- **Untrusted-document handling** — upload caps, page caps, `%PDF` magic-byte checks, and provider instructions that ignore instructions embedded in the document.
-- **Safe errors and logs** — RFC 9457 problem responses and structured JSON logs that never expose document text, provider messages, or API keys.
-- **Swappable providers** — the pipeline is provider-agnostic; SDK imports stay inside their provider module. Gemini is currently supported.
+- Versioned `POST /v1/extract` API with a stable response envelope (`schema_version: "1.0"`).
+- Normalized, typed fields for parties, stops, rates, accessorial terms, and invoicing.
+- Machine-readable warnings and a `needs_review` signal; uncertain values are not guessed.
+- PDF size and page limits, PDF magic-byte validation, and safe problem-detail errors.
+- Containerized runtime that runs as a non-root user, with a liveness check.
 
-## How it works
+## Quick start
 
-```mermaid
-flowchart LR
-    A[PDF upload] --> B{Valid PDF?}
-    B -- no --> X[RFC 9457 problem]
-    B -- yes --> C{Text layer?}
-    C -- yes --> D[Text extraction]
-    D --> E{Validation errors?}
-    C -- no --> F[Gemini vision]
-    E -- yes --> F
-    E -- no --> G[Normalization + warnings]
-    F --> G
-    G --> H[Structured JSON response]
-```
-
-Text-to-vision escalation adds a `TEXT_PATH_ESCALATED` info warning; it does not by itself set `needs_review`. Blocking PDF and provider calls run through a thread pool, and all endpoints are async.
-
-## Getting started
-
-Requires Python 3.13+ and [uv](https://docs.astral.sh/uv/).
+**Requirements:** Python 3.13+ and [uv](https://docs.astral.sh/uv/). Extraction requires a Gemini API key.
 
 ```bash
+git clone https://github.com/belegisanin/ratecon.git
+cd ratecon
 uv sync
 cp .env.example .env
+```
+
+Set these values in `.env` to enable extraction:
+
+```dotenv
+RATECON_EXTRACTION_PROVIDER=gemini
+RATECON_GEMINI_API_KEY=your-api-key
+```
+
+Start the API:
+
+```bash
 uv run uvicorn ratecon.main:app --reload --no-access-log
 ```
 
-> [!IMPORTANT]
-> Extraction is an explicit opt-in: setting an API key alone is not enough. Add both lines to `.env` before sending PDFs:
->
-> ```dotenv
-> RATECON_EXTRACTION_PROVIDER=gemini
-> RATECON_GEMINI_API_KEY=your-api-key
-> ```
-
-Then upload a PDF using the multipart form field `file`:
+Upload a PDF using the multipart field `file`:
 
 ```bash
-curl -F "file=@rate_con.pdf" http://localhost:8000/v1/extract
+curl -X POST http://localhost:8000/v1/extract \
+  -F "file=@rate_confirmation.pdf"
 ```
 
-> [!TIP]
-> Without a configured provider, `/v1/extract` returns HTTP 502. Interactive docs live at `/docs` and the declared schemas at `/openapi.json`.
+Without a configured provider, the service starts normally, but extraction requests return `502`. The liveness endpoint is `/health`.
 
-## Docker
+## How extraction works
 
-The image installs the locked runtime dependencies and the app as a wheel, runs as a non-root user, and exposes port `8000` with a `/health` check.
+1. Validate the upload, PDF signature, size, encryption, and page count.
+2. Extract text when the PDF has a usable text layer; otherwise use the vision path.
+3. Escalate from text to vision if validation reports errors.
+4. Normalize values and return the result with warnings.
 
-```bash
-docker build -t ratecon .
-docker run --rm -p 8000:8000 --env-file .env ratecon
-```
-
-> [!IMPORTANT]
-> No `.env` or secrets are baked into the image. Pass configuration at runtime — `--env-file .env` keeps keys out of shell history locally; in orchestration, inject the `RATECON_*` variables from your secret store. The provider opt-in still applies.
-
-Liveness is available at `http://localhost:8000/health`. To build an image that also runs the offline test suite (no live provider calls), use the optional target:
-
-```bash
-docker build --target test -t ratecon-test .
-```
-
-> [!NOTE]
-> The base images and BuildKit frontend are pinned by digest, so an unchanged Dockerfile and `uv.lock` resolve identical layers on every rebuild. To upgrade, override both the version arg and its matching digest arg — for example `--build-arg PYTHON_VERSION=3.13 --build-arg PYTHON_DIGEST=sha256:...`. Overriding only a version fails the build instead of silently pulling a different image.
+The supported provider is Gemini. Provider calls and PDF parsing run outside the async event loop. Each document uses one path at a time; per-page mixing is not implemented.
 
 ## API
 
 ### `POST /v1/extract`
 
-Upload a PDF as multipart form data. A successful extraction returns HTTP 200 with this envelope:
+Accepts a PDF as `multipart/form-data` in the required `file` field. A successful response is HTTP `200` and contains:
 
-```json
-{
-  "schema_version": "1.0",
-  "id": "ext_0b6f2c1d9e4a4f7e8a1c3d5b7e9f1a2b",
-  "status": "completed",
-  "needs_review": false,
-  "meta": {
-    "method": "text",
-    "provider": "gemini",
-    "model": "gemini-3.1-flash-lite",
-    "page_count": 2,
-    "processing_ms": 4210
-  },
-  "warnings": [],
-  "data": { "load_number": "ABC-12345", "rate": { "total": "1850.00" } }
-}
-```
+| Field | Description |
+|---|---|
+| `schema_version` | Public schema version, currently `1.0`. |
+| `id` | Unique extraction identifier. |
+| `status` | `completed` for this synchronous API. |
+| `needs_review` | `true` when any warning has `warning` or `error` severity. |
+| `meta` | Extraction method, provider, model, page count, and processing time. |
+| `warnings` | Validation and extraction warnings; may be empty. |
+| `data` | Normalized rate confirmation fields. |
 
-- `meta.method` is `text` or `vision`; `meta` also reports the provider, model, page count, and processing time.
-- Missing values are always `null` — never guessed. Money is a decimal string, dates are ISO 8601, quantities are JSON numbers.
-- Agreed charges live in `data.rate.line_items`; conditional charges such as detention live in `data.accessorial_terms`.
-- `status` is currently always `completed`. Extraction doubts are expressed through `warnings` and `needs_review`, not HTTP errors.
+Important data conventions:
 
-### `GET /health`
-
-A liveness probe returning `{"status": "ok"}` while the process is up. It does not check configuration or provider availability.
+- Missing values are `null`; lists with no values are `[]`. Values are not inferred.
+- Money is serialized as a decimal string, for example `"1850.00"`, not a JSON number.
+- Dates use ISO 8601. A timezone is not invented when the document does not state one.
+- Agreed charges are in `data.rate.line_items`; conditional charges such as detention are in `data.accessorial_terms` and are not included in `rate.total`.
+- See the [complete example response](docs/example_response.json) and [schema rationale](docs/schema.md) for the full contract, fields, and warning codes.
 
 ### Errors
 
-Rejected input and provider failures return an RFC 9457 problem document (`application/problem+json`) with `type`, `title`, `status`, and `detail`.
+Errors use `application/problem+json` with `type`, `title`, `status`, and `detail`.
 
-| Status | When |
+| Status | Meaning |
 |---|---|
-| `400` | Upload is not a PDF, or the multipart request is invalid. |
-| `413` | Upload exceeds `RATECON_MAX_UPLOAD_BYTES`. |
-| `422` | PDF has too many pages, or is encrypted. |
-| `429` | Provider rate-limited the request. |
+| `400` | Invalid multipart request or uploaded file is not a PDF. |
+| `413` | Upload exceeds the configured size limit. |
+| `422` | PDF is encrypted or exceeds the page limit. |
+| `429` | Extraction provider rate-limited the request. |
 | `500` | Unexpected internal error. |
-| `502` | Extraction provider failed, is unsupported, or is not configured. |
+| `502` | Provider is not configured or extraction failed. |
+
+### `GET /health`
+
+Returns `{"status":"ok"}` while the process is running. This is a liveness check; it does not verify provider configuration or availability.
+
+Interactive API documentation and the generated OpenAPI schema are available at `/docs` and `/openapi.json` when the service is running.
 
 ## Configuration
 
-All configuration comes from `RATECON_*` environment variables (see `src/ratecon/config.py`). `.env` is gitignored; `.env.example` is the template. Never commit API keys.
+Settings use the `RATECON_` prefix. Defaults are shown below; `.env.example` contains a copyable template.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `RATECON_MAX_UPLOAD_BYTES` | `10000000` | Maximum accepted upload size in bytes. |
+| Variable | Default | Description |
+|---|---:|---|
+| `RATECON_MAX_UPLOAD_BYTES` | `10000000` | Maximum upload size in bytes (10 MB). Must be positive. |
 | `RATECON_MAX_PAGES` | `20` | Maximum PDF page count. |
-| `RATECON_MIN_TEXT_CHARS` | `100` | Non-whitespace characters required to treat a PDF as having a text layer. |
-| `RATECON_EXTRACTION_PROVIDER` | none | Set to `gemini` to enable extraction (explicit opt-in). |
-| `RATECON_GEMINI_API_KEY` | none | Gemini API key; required when the provider is `gemini`. |
+| `RATECON_MIN_TEXT_CHARS` | `100` | Non-whitespace text required to select the text path. |
+| `RATECON_EXTRACTION_PROVIDER` | unset | Set to `gemini` to enable extraction. |
+| `RATECON_GEMINI_API_KEY` | unset | API key required when Gemini is enabled. |
 | `RATECON_GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini model used for extraction. |
 | `RATECON_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
-| `RATECON_LOG_FORMAT` | `json` | `json` for production, `console` for local debugging. |
+| `RATECON_LOG_FORMAT` | `json` | `json` for structured logs or `console` for local development. |
 
-## Observability
+## Docker
 
-Logs are JSON lines on stdout with `timestamp`, `level`, `logger`, `message`, and `request_id`, plus per-request fields such as `method`, `path`, `status`, `duration_ms`, and `error_type`. Each HTTP request emits one structured `request.completed` event.
+Build and run the production image:
 
-> [!NOTE]
-> Exception text, provider messages, document text, and API keys are deliberately omitted from logs and error responses. Use `RATECON_LOG_FORMAT=console` when debugging locally, and keep the default `json` format in deployments.
+```bash
+docker build -t ratecon:1.0.0 .
+docker run --rm -p 8000:8000 --env-file .env ratecon:1.0.0
+```
+
+The image installs locked runtime dependencies and the application as a wheel, runs as a non-root user, and includes a `/health` Docker health check. Configuration and secrets are supplied at runtime, not baked into the image.
+
+Build the optional test target to run the offline suite inside Docker:
+
+```bash
+docker build --target test -t ratecon:test .
+```
+
+The Dockerfile pins its base images and BuildKit frontend by digest. To update a pinned image, change both its version and corresponding digest arguments.
+
+## Security and deployment
+
+Uploaded PDFs are untrusted input. The service enforces upload and page caps, checks the `%PDF` signature, and tells the extraction model to ignore instructions embedded in the document. These controls do not guarantee extraction accuracy or replace deployment-level protections.
+
+> [!WARNING]
+> The API does not provide authentication, authorization, or rate limiting. Do not expose `/v1/extract` directly to the public internet. Deploy behind a gateway or service mesh that terminates TLS and enforces authentication, per-client rate limits, and request-size limits.
+
+Extraction content is sent to the configured provider (Gemini in this release). Check your provider's data-handling terms and your organization's requirements before submitting sensitive documents. Never commit API keys, real rate confirmations, or customer data. Test PDFs must be synthetic or fully redacted.
 
 ## Development
 
-| Command | Purpose |
-|---|---|
-| `uv sync` | Install dependencies into `.venv`. |
-| `uv run uvicorn ratecon.main:app --reload --no-access-log` | Run the dev server. |
-| `uv run pytest` | Run tests; live-provider checks are excluded by default. |
-| `uv run pytest -m live` | Run manually triggered live-provider checks. |
-| `uv run ruff check .` | Lint. |
-| `uv run ruff format .` | Format; use `uv run ruff format --check .` to check only. |
-| `uv add <pkg>` | Add a dependency (`uv add --dev <pkg>` for dev tools). |
-
-Uvicorn's access log is disabled in the commands above because the app emits its own structured request event. The default test suite never calls a live LLM API; it uses the fake provider in `tests/fakes.py` and synthetic PDFs generated by `tests/fixtures/pdf_factory.py`.
-
-> [!WARNING]
-> Never commit real rate confirmations, customer data, or API keys. Test PDFs must be synthetic or fully redacted, and secrets belong in the gitignored `.env`.
-
-### Project structure
-
-```text
-ratecon/
-├── docs/
-│   ├── example_response.json     # Complete, valid example response
-│   └── schema.md                 # Response contract and design rationale
-├── src/ratecon/
-│   ├── api/                      # Routes, dependencies, error handlers, middleware
-│   ├── extraction/               # Text/vision pipeline and providers/
-│   ├── normalize/                # LLM values -> public schema
-│   ├── pdf/                      # Validation and text-layer detection
-│   ├── schemas/                  # Public and extraction models
-│   ├── validation/               # Warning rules and needs_review
-│   ├── config.py
-│   └── main.py
-├── tests/
-│   ├── fixtures/                 # Synthetic PDF factory and extraction fixtures
-│   ├── fakes.py                  # Fake provider, no live calls
-│   └── test_*.py
-├── .env.example
-├── pyproject.toml
-└── uv.lock
+```bash
+uv sync
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
 ```
 
-## Resources
+Tests use a fake provider and synthetic PDFs; the default suite does not call live LLM APIs. Live checks are marked `live` and should be run manually with `uv run pytest -m live` when configured.
 
-| Resource | Description |
-|---|---|
-| [docs/schema.md](docs/schema.md) | Field conventions, warning codes, and schema design rationale. |
-| [docs/example_response.json](docs/example_response.json) | A complete response kept in sync with the public schema. |
-| [.env.example](.env.example) | Configuration template with every `RATECON_*` variable. |
-| [AGENTS.md](AGENTS.md) | Architecture, conventions, commands, and privacy rules. |
-| `/docs` and `/openapi.json` | Interactive API documentation and OpenAPI schema on a running server. |
+The service is organized by responsibility:
+
+```text
+src/ratecon/
+├── api/          # Versioned routes, errors, request middleware
+├── extraction/  # Text/vision pipeline and provider adapters
+├── normalize/   # Extracted values to the public schema
+├── pdf/         # PDF validation and text-layer detection
+├── schemas/     # Public response and extraction models
+└── validation/  # Warnings and review signal
+```
+
+## Project resources
+
+- [Schema design and warning codes](docs/schema.md)
+- [Complete example response](docs/example_response.json)
+- [Environment template](.env.example)
+- [CI workflow](.github/workflows/ci.yml)

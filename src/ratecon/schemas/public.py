@@ -163,7 +163,11 @@ class RateLineItem(BaseModel):
 
 class Rate(BaseModel):
     currency: str = Field(
-        "USD", description="ISO 4217 code. Assumed to be USD when the document does not say."
+        "USD",
+        description=(
+            "ISO 4217 code. Defaults to USD when the document does not state one; "
+            "a stated three-letter code is preserved as written."
+        ),
     )
     basis: RateBasis | None = None
     miles: float | None = Field(None, description="Miles, only when the document states them.")

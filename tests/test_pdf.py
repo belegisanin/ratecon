@@ -2,7 +2,7 @@ import pytest
 
 from ratecon.errors import EncryptedPdf, NotAPdf, PdfTooLarge, TooManyPages
 from ratecon.pdf.document import inspect_pdf
-from tests.fixtures.pdf_factory import encrypted_pdf, scanned_pdf, text_pdf
+from tests.fixtures.pdf_factory import encrypted_pdf, malformed_pdf, scanned_pdf, text_pdf
 
 KW = {"max_bytes": 1_000_000, "max_pages": 5, "min_text_chars": 10}
 
@@ -28,6 +28,23 @@ def test_encrypted_pdf_is_rejected():
 def test_non_pdf_is_rejected():
     with pytest.raises(NotAPdf):
         inspect_pdf(b"hello", **KW)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"%PDF-1.4 not really a pdf",
+        b"%PDF-1.4\n",
+    ],
+)
+def test_malformed_pdf_is_not_a_pdf(data):
+    with pytest.raises(NotAPdf):
+        inspect_pdf(data, **KW)
+
+
+def test_malformed_pdf_structure_is_not_a_pdf():
+    with pytest.raises(NotAPdf):
+        inspect_pdf(malformed_pdf(), **KW)
 
 
 def test_size_cap():

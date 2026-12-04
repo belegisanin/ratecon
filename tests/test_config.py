@@ -29,6 +29,11 @@ def test_defaults():
     assert settings.gemini_model == "gemini-3.1-flash-lite"
 
 
+def test_max_upload_bytes_must_be_positive():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, max_upload_bytes=0)
+
+
 def test_env_override(monkeypatch):
     monkeypatch.setenv("RATECON_MAX_PAGES", "3")
     assert Settings(_env_file=None).max_pages == 3

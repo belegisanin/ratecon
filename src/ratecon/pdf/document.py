@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import pdfplumber
 from pdfminer.pdfdocument import PDFPasswordIncorrect, PDFTextExtractionNotAllowed
-from pdfplumber.utils.exceptions import PdfminerException
+from pdfplumber.utils.exceptions import MalformedPDFException, PdfminerException
 
 from ratecon.errors import EncryptedPdf, NotAPdf, PdfTooLarge, TooManyPages
 
@@ -21,7 +21,7 @@ class PdfInfo:
     has_text: bool
 
 
-def _is_encryption_error(exc: PdfminerException) -> bool:
+def _is_encryption_error(exc: PdfminerException | MalformedPDFException) -> bool:
     return any(isinstance(arg, _ENCRYPTION_ERRORS) for arg in exc.args)
 
 
@@ -42,10 +42,10 @@ def inspect_pdf(data: bytes, *, max_bytes: int, max_pages: int, min_text_chars: 
             text = "\n".join(page.extract_text() or "" for page in pdf.pages)
     except _ENCRYPTION_ERRORS as exc:
         raise EncryptedPdf("PDF is encrypted; text cannot be extracted.") from exc
-    except PdfminerException as exc:
-        if _is_encryption_error(exc):
+    except (PdfminerException, MalformedPDFException) as exc:
+        if isinstance(exc, PdfminerException) and _is_encryption_error(exc):
             raise EncryptedPdf("PDF is encrypted; text cannot be extracted.") from exc
-        raise
+        raise NotAPdf("Uploaded file could not be read as a PDF.") from exc
 
     has_text = sum(1 for char in text if not char.isspace()) >= min_text_chars
     return PdfInfo(page_count=page_count, text=text, has_text=has_text)

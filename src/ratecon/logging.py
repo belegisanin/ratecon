@@ -9,7 +9,7 @@ from typing import Any, Literal, override
 
 _REQUEST_ID: ContextVar[str | None] = ContextVar("ratecon_request_id", default=None)
 
-EXTRA_FIELDS = ("method", "path", "status", "duration_ms", "error_type")
+EXTRA_FIELDS = ("method", "path", "status", "duration_ms", "error_type", "exception_type")
 
 
 def current_request_id() -> str | None:
@@ -32,7 +32,12 @@ class RequestContextFilter(logging.Filter):
 
     @override
     def filter(self, record: logging.LogRecord) -> bool:
-        record.request_id = current_request_id() or "-"
+        if not hasattr(record, "request_id"):
+            record.request_id = current_request_id() or "-"
+        if record.exc_info:
+            record.exception_type = type(record.exc_info[1]).__name__
+            record.exc_info = None
+            record.exc_text = None
         return True
 
 
