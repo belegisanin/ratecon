@@ -32,7 +32,7 @@ WORKDIR /app
 # Dependency metadata changes far less often than source: copy it first so the
 # dependency layer stays cached across code edits. Dev deps and the project
 # itself are deliberately skipped here.
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
