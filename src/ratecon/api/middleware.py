@@ -34,6 +34,7 @@ class RequestContextMiddleware:
                     request_id = candidate
                 break
 
+        scope.setdefault("state", {})["request_id"] = request_id
         token = bind_request_id(request_id)
         started = time.perf_counter()
         status = 500

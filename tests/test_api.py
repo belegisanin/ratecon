@@ -297,10 +297,26 @@ def test_unexpected_error_returns_generic_500(monkeypatch, restore_root_logger):
     assert "secret internal detail" not in response.text
     entries = [json.loads(line) for line in stream.getvalue().splitlines()]
     error_logs = [entry for entry in entries if entry["message"] == "unexpected_error"]
+    completed = [entry for entry in entries if entry["message"] == "request.completed"]
     assert len(error_logs) == 1
+    assert len(completed) == 1
     assert error_logs[0]["error_type"] == "ValueError"
     assert error_logs[0]["exception_type"] == "ValueError"
+    assert error_logs[0]["request_id"] != "-"
+    assert error_logs[0]["request_id"] == completed[0]["request_id"]
     assert "secret internal detail" not in stream.getvalue()
+
+
+def test_console_logs_do_not_include_exception_text(monkeypatch, restore_root_logger):
+    stream = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", stream)
+    configure_logging("INFO", "console")
+    fake = FakeExtractor(text_error=ValueError("SECRET-INTERNAL-DETAIL"))
+    app.dependency_overrides[get_extractor] = lambda: fake
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post("/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")})
+    assert response.status_code == 500
+    assert "SECRET-INTERNAL-DETAIL" not in stream.getvalue()
 
 
 def test_openapi_declares_extract_contract():

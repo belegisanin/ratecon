@@ -74,6 +74,21 @@ def test_exception_text_is_not_emitted(monkeypatch, root_logger_state):
     assert "raw provider text" not in stream.getvalue()
 
 
+def test_console_exception_text_is_not_emitted(monkeypatch, root_logger_state):
+    stream = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", stream)
+    configure_logging("INFO", "console")
+    logging.getLogger("ratecon.test").warning(
+        "ratecon_error",
+        extra={"error_type": "ProviderError"},
+        exc_info=ProviderError("SECRET-INTERNAL-DETAIL"),
+    )
+    output = stream.getvalue()
+    assert "SECRET-INTERNAL-DETAIL" not in output
+    assert "Traceback" not in output
+    assert "ratecon_error" in output
+
+
 def test_console_format_is_human_readable(monkeypatch, root_logger_state):
     stream = io.StringIO()
     monkeypatch.setattr(sys, "stdout", stream)

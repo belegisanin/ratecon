@@ -79,13 +79,25 @@ _ERROR_MAP: dict[type[RateconError], tuple[str, str, int, str]] = {
 }
 
 
+def _request_id(request: Request) -> str:
+    """Return the request ID stored by the request-context middleware."""
+    return getattr(request.state, "request_id", "-")
+
+
 def register_error_handlers(app: FastAPI) -> None:
     """Map domain, request-validation and unexpected errors to problem details."""
 
     @app.exception_handler(RateconError)
     async def ratecon_error_handler(request: Request, exc: RateconError) -> JSONResponse:
         type_uri, title, status, detail = _ERROR_MAP[type(exc)]
-        logger.warning("ratecon_error", extra={"error_type": type(exc).__name__}, exc_info=exc)
+        logger.warning(
+            "ratecon_error",
+            extra={
+                "error_type": type(exc).__name__,
+                "exception_type": type(exc).__name__,
+                "request_id": _request_id(request),
+            },
+        )
         return problem_response(status, type_uri, title, detail)
 
     @app.exception_handler(RequestValidationError)
@@ -98,7 +110,14 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResponse:
-        logger.error("unexpected_error", extra={"error_type": type(exc).__name__}, exc_info=exc)
+        logger.error(
+            "unexpected_error",
+            extra={
+                "error_type": type(exc).__name__,
+                "exception_type": type(exc).__name__,
+                "request_id": _request_id(request),
+            },
+        )
         return problem_response(
             500,
             "urn:ratecon:error:internal-error",
