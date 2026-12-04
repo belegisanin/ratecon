@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from ratecon!")
+"""ratecon: PDF rate-confirmation extraction service."""

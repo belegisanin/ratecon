@@ -54,6 +54,9 @@ def _provider_error_types() -> tuple[type[BaseException], ...]:
     )
 
 
+_PROVIDER_ERROR_TYPES = _provider_error_types()
+
+
 def _status_code(exc: BaseException) -> int | str:
     """Return a sanitized HTTP status for logs, or ``unknown``."""
     candidates = (
@@ -170,7 +173,7 @@ class GeminiExtractor(Extractor):
                     },
                     store=False,
                 )
-        except _provider_error_types() as exc:
+        except _PROVIDER_ERROR_TYPES as exc:
             # Log only a sanitized status; never the raw SDK error, message, or key.
             logger.warning("gemini_request_failed", extra={"status": _status_code(exc)})
             raise _map_provider_error(exc) from None

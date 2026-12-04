@@ -9,7 +9,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165%2B-009485?style=for-the-badge&logo=fastapi&logoColor=white)
 ![Schema](https://img.shields.io/badge/schema-1.0-blue?style=for-the-badge)
 
-[Overview](#overview) • [Features](#features) • [How it works](#how-it-works) • [Getting started](#getting-started) • [Docker](#docker) • [API](#api) • [Configuration](#configuration) • [Development](#development) • [Resources](#resources)
+[Overview](#overview) • [Features](#features) • [How it works](#how-it-works) • [Getting started](#getting-started) • [Docker](#docker) • [API](#api) • [Configuration](#configuration) • [Security](#security-and-deployment) • [Development](#development) • [Limitations](#limitations) • [Resources](#resources)
 
 </div>
 
@@ -20,7 +20,7 @@
 The API contract is the product: every response carries machine-readable warnings and a `needs_review` flag, so downstream systems can act on confident extractions and route doubtful ones to a human.
 
 > [!IMPORTANT]
-> This repository is under active development. The response envelope, public field names, and route paths are versioned contracts; changes to them require a schema version bump.
+> This is the stable 1.0 release. The response envelope, public field names, and route paths are versioned contracts; changes to them require a schema version bump.
 
 ## Features
 
@@ -159,12 +159,18 @@ All configuration comes from `RATECON_*` environment variables (see `src/ratecon
 | `RATECON_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
 | `RATECON_LOG_FORMAT` | `json` | `json` for production, `console` for local debugging. |
 
+## Security and deployment
+
+The service enforces upload-size and page-count limits, checks the `%PDF` magic bytes, and instructs the extraction model to ignore instructions embedded in uploaded documents. These controls do not replace deployment-level access controls.
+
+The app does **not** provide authentication, authorization, or rate limiting. Deploy it behind a gateway or service mesh that terminates TLS and enforces authentication, per-client rate limits, and request-size limits. Do not expose `/v1/extract` directly to the public internet.
+
 ## Observability
 
 Logs are JSON lines on stdout with `timestamp`, `level`, `logger`, `message`, and `request_id`, plus per-request fields such as `method`, `path`, `status`, `duration_ms`, and `error_type`. Each HTTP request emits one structured `request.completed` event.
 
 > [!NOTE]
-> Exception text, provider messages, document text, and API keys are deliberately omitted from logs and error responses. Use `RATECON_LOG_FORMAT=console` when debugging locally, and keep the default `json` format in deployments.
+> Exception text, provider messages, document text, and API keys are never logged or returned in error responses; logs record only the exception type. Use `RATECON_LOG_FORMAT=console` for local debugging, and keep the default `json` format in deployments.
 
 ## Development
 
@@ -204,9 +210,18 @@ ratecon/
 │   ├── fakes.py                  # Fake provider, no live calls
 │   └── test_*.py
 ├── .env.example
+├── CHANGELOG.md
+├── LICENSE
 ├── pyproject.toml
 └── uv.lock
 ```
+
+## Limitations
+
+- Gemini is the only extraction provider currently implemented.
+- `rate.currency` defaults to USD when the document is silent. Other stated three-letter codes are preserved; unrecognized non-code values default to USD with an `UNPARSEABLE_VALUE` warning.
+- Each document uses one extraction path (text or vision); per-page mixing is not implemented.
+- Driver, truck, and trailer details are out of scope for version 1.0.
 
 ## Resources
 

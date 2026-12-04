@@ -23,7 +23,4 @@ htmlcov/
 # Plans and local tooling
 docs/plans/
 .agents
-
-# Docs (schema.md and example_response.json stay tracked)
-AGENTS.md
-docs/*md
+.superpowers/

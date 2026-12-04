@@ -12,7 +12,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="RATECON_", env_file=".env", extra="ignore")
 
-    max_upload_bytes: int = 10_000_000
+    max_upload_bytes: int = Field(default=10_000_000, gt=0)
     max_pages: int = Field(default=20, ge=1)
     min_text_chars: int = Field(default=100, ge=0)
 

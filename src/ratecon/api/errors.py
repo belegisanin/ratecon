@@ -89,7 +89,24 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RateconError)
     async def ratecon_error_handler(request: Request, exc: RateconError) -> JSONResponse:
-        type_uri, title, status, detail = _ERROR_MAP[type(exc)]
+        mapped_error = _ERROR_MAP.get(type(exc))
+        if mapped_error is None:
+            logger.error(
+                "unexpected_error",
+                extra={
+                    "error_type": type(exc).__name__,
+                    "exception_type": type(exc).__name__,
+                    "request_id": _request_id(request),
+                },
+            )
+            return problem_response(
+                500,
+                "urn:ratecon:error:internal-error",
+                "Internal Server Error",
+                "An unexpected error occurred.",
+            )
+
+        type_uri, title, status, detail = mapped_error
         logger.warning(
             "ratecon_error",
             extra={

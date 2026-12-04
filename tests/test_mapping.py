@@ -7,7 +7,7 @@ import pytest
 from ratecon.normalize.mapping import normalize
 from ratecon.schemas.enums import WarningCode
 from ratecon.schemas.extraction import ExtRate
-from ratecon.schemas.public import ExtractionWarning, RateConfirmationData
+from ratecon.schemas.public import ExtractionResponse, ExtractionWarning, RateConfirmationData
 from tests.fixtures.extractions import extracted_example, minimal_extracted
 
 EXAMPLE = json.loads(
@@ -19,6 +19,12 @@ def test_example_round_trip():
     data, warnings = normalize(extracted_example())
     assert warnings == []
     assert data.model_dump(mode="json") == EXAMPLE["data"]
+
+
+def test_example_envelope_validates():
+    response = ExtractionResponse.model_validate(EXAMPLE)
+    assert response.schema_version == "1.0"
+    assert response.evidence is None
 
 
 def test_minimal_extraction_stays_null():

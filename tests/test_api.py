@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from ratecon.api.deps import get_extractor, get_settings
 from ratecon.config import Settings
-from ratecon.errors import ProviderError, ProviderRateLimited
+from ratecon.errors import ProviderError, ProviderRateLimited, RateconError
 from ratecon.logging import configure_logging
 from ratecon.main import app
 from tests.fakes import FakeExtractor
@@ -317,6 +317,24 @@ def test_console_logs_do_not_include_exception_text(monkeypatch, restore_root_lo
         response = client.post("/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")})
     assert response.status_code == 500
     assert "SECRET-INTERNAL-DETAIL" not in stream.getvalue()
+
+
+def test_unmapped_ratecon_error_returns_generic_500():
+    class UnmappedRateconError(RateconError):
+        pass
+
+    fake = FakeExtractor(text_error=UnmappedRateconError("private detail"))
+    response = client_for(fake).post(
+        "/v1/extract", files={"file": ("rc.pdf", PDF, "application/pdf")}
+    )
+    assert response.status_code == 500
+    assert response.json() == {
+        "type": "urn:ratecon:error:internal-error",
+        "title": "Internal Server Error",
+        "status": 500,
+        "detail": "An unexpected error occurred.",
+    }
+    assert "private detail" not in response.text
 
 
 def test_openapi_declares_extract_contract():
