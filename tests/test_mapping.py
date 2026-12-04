@@ -95,7 +95,7 @@ def _normalize_currency(
 def test_currency_code_is_preserved_without_warning():
     data, warnings = _normalize_currency("MXN")
     assert data.rate.currency == "MXN"
-    assert WarningCode.UNPARSEABLE_VALUE not in [w.code for w in warnings]
+    assert warnings == []
 
 
 @pytest.mark.parametrize("raw", ["USD", "$", None])

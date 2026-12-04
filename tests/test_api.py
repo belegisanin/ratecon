@@ -15,7 +15,7 @@ from ratecon.logging import configure_logging
 from ratecon.main import app
 from tests.fakes import FakeExtractor
 from tests.fixtures.extractions import extracted_example
-from tests.fixtures.pdf_factory import encrypted_pdf, text_pdf
+from tests.fixtures.pdf_factory import encrypted_pdf, malformed_pdf, text_pdf
 
 PDF = text_pdf(["RATE CONFIRMATION", "Load ABC-123", "Total $1,850.00", "x" * 200])
 
@@ -129,6 +129,15 @@ def test_malformed_pdf_upload_returns_400_problem():
     response = client_for(FakeExtractor()).post(
         "/v1/extract",
         files={"file": ("bad.pdf", b"%PDF-1.4 not really a pdf", "application/pdf")},
+    )
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["type"] == "urn:ratecon:error:not-a-pdf"
+
+
+def test_malformed_pdf_structure_returns_400_problem():
+    response = client_for(FakeExtractor()).post(
+        "/v1/extract", files={"file": ("bad.pdf", malformed_pdf(), "application/pdf")}
     )
     assert response.status_code == 400
     assert response.headers["content-type"].startswith("application/problem+json")

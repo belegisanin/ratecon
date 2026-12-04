@@ -44,3 +44,12 @@ def encrypted_pdf() -> bytes:
     pdf.drawString(50, 750, "Synthetic encrypted document")
     pdf.save()
     return buffer.getvalue()
+
+
+def malformed_pdf() -> bytes:
+    """Build a header-valid PDF whose ``/TrimBox`` has non-numeric coordinates."""
+    source = text_pdf(["Synthetic malformed document"])
+    marker = b"/MediaBox [ 0 0 612 792 ]"
+    if marker not in source:
+        raise AssertionError("reportlab MediaBox layout changed; update the pdf_factory mutation")
+    return source.replace(marker, marker + b" /TrimBox [ 0 0 /AB /CD ]")

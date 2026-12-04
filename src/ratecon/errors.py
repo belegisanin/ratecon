@@ -9,7 +9,10 @@ class RateconError(Exception):
 
 
 class NotAPdf(RateconError):
-    """The upload is empty or lacks the ``%PDF-`` magic bytes (HTTP 400)."""
+    """The upload is empty, lacks the ``%PDF-`` magic bytes, or cannot be parsed.
+
+    Maps to HTTP 400.
+    """
 
 
 class PdfTooLarge(RateconError):
