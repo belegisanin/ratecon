@@ -125,6 +125,16 @@ def test_not_a_pdf_returns_400_problem():
     }
 
 
+def test_malformed_pdf_upload_returns_400_problem():
+    response = client_for(FakeExtractor()).post(
+        "/v1/extract",
+        files={"file": ("bad.pdf", b"%PDF-1.4 not really a pdf", "application/pdf")},
+    )
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["type"] == "urn:ratecon:error:not-a-pdf"
+
+
 def test_empty_file_part_returns_400_problem():
     response = client_for(FakeExtractor()).post(
         "/v1/extract", files={"file": ("empty.pdf", b"", "application/pdf")}

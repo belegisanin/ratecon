@@ -45,7 +45,7 @@ def inspect_pdf(data: bytes, *, max_bytes: int, max_pages: int, min_text_chars: 
     except PdfminerException as exc:
         if _is_encryption_error(exc):
             raise EncryptedPdf("PDF is encrypted; text cannot be extracted.") from exc
-        raise
+        raise NotAPdf("Uploaded file could not be read as a PDF.") from exc
 
     has_text = sum(1 for char in text if not char.isspace()) >= min_text_chars
     return PdfInfo(page_count=page_count, text=text, has_text=has_text)

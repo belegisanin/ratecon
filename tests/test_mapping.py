@@ -2,9 +2,12 @@ import datetime as dt
 import json
 from pathlib import Path
 
+import pytest
+
 from ratecon.normalize.mapping import normalize
 from ratecon.schemas.enums import WarningCode
 from ratecon.schemas.extraction import ExtRate
+from ratecon.schemas.public import ExtractionWarning, RateConfirmationData
 from tests.fixtures.extractions import extracted_example, minimal_extracted
 
 EXAMPLE = json.loads(
@@ -70,6 +73,44 @@ def test_currency_defaults_to_usd():
         )[0].rate.currency
         == "USD"
     )
+
+
+def _normalize_currency(
+    raw: str | None,
+) -> tuple[RateConfirmationData, list[ExtractionWarning]]:
+    extracted = extracted_example().model_copy(
+        update={
+            "rate": ExtRate(
+                currency_raw=raw,
+                basis=None,
+                miles_raw=None,
+                total_raw="$10",
+                line_items=[],
+            )
+        }
+    )
+    return normalize(extracted)
+
+
+def test_currency_code_is_preserved_without_warning():
+    data, warnings = _normalize_currency("MXN")
+    assert data.rate.currency == "MXN"
+    assert WarningCode.UNPARSEABLE_VALUE not in [w.code for w in warnings]
+
+
+@pytest.mark.parametrize("raw", ["USD", "$", None])
+def test_known_currency_normalizes_without_warning(raw):
+    data, warnings = _normalize_currency(raw)
+    assert data.rate.currency == "USD"
+    assert warnings == []
+
+
+def test_unrecognized_currency_defaults_to_usd_with_warning():
+    data, warnings = _normalize_currency("not-a-currency")
+    assert data.rate.currency == "USD"
+    assert [w.code for w in warnings] == [WarningCode.UNPARSEABLE_VALUE]
+    assert warnings[0].path == "data.rate.currency"
+    assert "not-a-currency" in warnings[0].message
 
 
 def test_yearless_dates_use_document_issue_year():

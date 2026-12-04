@@ -178,12 +178,16 @@ def build_appointment(
 _CURRENCIES = {
     "USD": "USD",
     "$": "USD",
+    "US$": "USD",
+    "US DOLLARS": "USD",
+    "DOLLARS": "USD",
     "EUR": "EUR",
     "€": "EUR",
     "GBP": "GBP",
     "£": "GBP",
     "CAD": "CAD",
 }
+_CURRENCY_CODE = re.compile(r"[A-Z]{3}")
 _NET_DAYS = re.compile(r"\bnet\s*(\d+)\b", re.IGNORECASE)
 
 
@@ -324,10 +328,25 @@ def _map_cargo(ext: ExtCargo, *, warnings: list[ExtractionWarning]) -> Cargo | N
     )
 
 
-def _map_currency(raw: str | None) -> str:
+def _map_currency(raw: str | None, *, path: str, warnings: list[ExtractionWarning]) -> str:
+    """Normalize a stated currency without guessing; missing defaults to USD."""
     if raw is None:
         return "USD"
-    return _CURRENCIES.get(raw.strip().upper(), "USD")
+    normalized = raw.strip().upper()
+    known = _CURRENCIES.get(normalized)
+    if known is not None:
+        return known
+    # A stated three-letter code is not a guess; preserve it verbatim.
+    if _CURRENCY_CODE.fullmatch(normalized):
+        return normalized
+    warnings.append(
+        _warning(
+            WarningCode.UNPARSEABLE_VALUE,
+            path,
+            f"Unrecognized currency {raw!r}; defaulted to USD.",
+        )
+    )
+    return "USD"
 
 
 def _map_line_items(
@@ -353,7 +372,7 @@ def _map_rate(ext: ExtRate, *, warnings: list[ExtractionWarning]) -> Rate | None
     ):
         return None
     return Rate(
-        currency=_map_currency(ext.currency_raw),
+        currency=_map_currency(ext.currency_raw, path="data.rate.currency", warnings=warnings),
         basis=ext.basis,
         miles=_parse_value(ext.miles_raw, parse_float, "data.rate.miles", warnings),
         total=_parse_value(ext.total_raw, parse_money, "data.rate.total", warnings),

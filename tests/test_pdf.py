@@ -30,6 +30,18 @@ def test_non_pdf_is_rejected():
         inspect_pdf(b"hello", **KW)
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"%PDF-1.4 not really a pdf",
+        b"%PDF-1.4\n",
+    ],
+)
+def test_malformed_pdf_is_not_a_pdf(data):
+    with pytest.raises(NotAPdf):
+        inspect_pdf(data, **KW)
+
+
 def test_size_cap():
     with pytest.raises(PdfTooLarge):
         inspect_pdf(text_pdf(["x" * 50]), max_bytes=10, max_pages=5, min_text_chars=10)
