@@ -9,7 +9,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165%2B-009485?style=for-the-badge&logo=fastapi&logoColor=white)
 ![Schema](https://img.shields.io/badge/schema-1.0-blue?style=for-the-badge)
 
-[Overview](#overview) • [Features](#features) • [How it works](#how-it-works) • [Getting started](#getting-started) • [API](#api) • [Configuration](#configuration) • [Development](#development) • [Resources](#resources)
+[Overview](#overview) • [Features](#features) • [How it works](#how-it-works) • [Getting started](#getting-started) • [Docker](#docker) • [API](#api) • [Configuration](#configuration) • [Development](#development) • [Resources](#resources)
 
 </div>
 
@@ -76,6 +76,27 @@ curl -F "file=@rate_con.pdf" http://localhost:8000/v1/extract
 
 > [!TIP]
 > Without a configured provider, `/v1/extract` returns HTTP 502. Interactive docs live at `/docs` and the declared schemas at `/openapi.json`.
+
+## Docker
+
+The image installs the locked runtime dependencies and the app as a wheel, runs as a non-root user, and exposes port `8000` with a `/health` check.
+
+```bash
+docker build -t ratecon .
+docker run --rm -p 8000:8000 --env-file .env ratecon
+```
+
+> [!IMPORTANT]
+> No `.env` or secrets are baked into the image. Pass configuration at runtime — `--env-file .env` keeps keys out of shell history locally; in orchestration, inject the `RATECON_*` variables from your secret store. The provider opt-in still applies.
+
+Liveness is available at `http://localhost:8000/health`. To build an image that also runs the offline test suite (no live provider calls), use the optional target:
+
+```bash
+docker build --target test -t ratecon-test .
+```
+
+> [!NOTE]
+> The base images and BuildKit frontend are pinned by digest, so an unchanged Dockerfile and `uv.lock` resolve identical layers on every rebuild. To upgrade, override both the version arg and its matching digest arg — for example `--build-arg PYTHON_VERSION=3.13 --build-arg PYTHON_DIGEST=sha256:...`. Overriding only a version fails the build instead of silently pulling a different image.
 
 ## API
 
