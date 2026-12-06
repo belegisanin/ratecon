@@ -180,7 +180,6 @@ _CURRENCIES = {
     "$": "USD",
     "US$": "USD",
     "US DOLLARS": "USD",
-    "DOLLARS": "USD",
     "EUR": "EUR",
     "€": "EUR",
     "GBP": "GBP",
