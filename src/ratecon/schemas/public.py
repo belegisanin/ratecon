@@ -165,8 +165,8 @@ class Rate(BaseModel):
     currency: str = Field(
         "USD",
         description=(
-            "ISO 4217 code. Defaults to USD when the document does not state one; "
-            "a stated three-letter code is preserved as written."
+            "ISO 4217 alpha-3 code. Defaults to USD when the document does not state one; "
+            "a stated code is preserved only when it is recognized as ISO 4217."
         ),
     )
     basis: RateBasis | None = None

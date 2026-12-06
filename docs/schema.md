@@ -63,7 +63,7 @@ must write `null` explicitly rather than skip a field.
 | Topic | Rule |
 |---|---|
 | Missing data | `null`, never omitted, never guessed. Lists are `[]`. |
-| Money | Decimal **string** (`"1900.00"`), never a float. Currency is on `rate.currency`: missing defaults to `USD`, recognized symbols and codes are normalized, and other stated three-letter codes are preserved. |
+| Money | Decimal **string** (`"1900.00"`), never a float. Currency is on `rate.currency`: missing defaults to `USD`, recognized symbols and ISO 4217 alpha-3 codes are normalized, and invalid or unknown values default to `USD` with a warning. |
 | Date-times | ISO 8601, **naive local time**. We don't invent a timezone: `timezone` is an IANA name, set only when the document states one. |
 | Date-only | When only a date is stated (typical for FCFS), `appointment.date` is set and `start` / `end` are `null`. |
 | Durations | Integer minutes (`free_time_minutes`). |
@@ -244,9 +244,9 @@ The normalizer (`src/ratecon/normalize/mapping.py`) turns
 - Strip `MC` / `DOT` prefixes and non-digits.
 - Collapse empty objects (all fields `null`) to `null`.
 - Apply the `USD` default for `rate.currency` when the document states none;
-  normalize recognized symbols and codes, preserve other three-letter codes,
-  and warn with `UNPARSEABLE_VALUE` (defaulting to `USD`) when a stated value is
-  neither.
+  normalize recognized symbols and preserve only recognized ISO 4217 alpha-3
+  codes. Invalid or unknown values default to `USD` with an `UNPARSEABLE_VALUE`
+  warning.
 - Emit `UNPARSEABLE_VALUE` / `UNPARSEABLE_DATE` instead of raising when a value
   can't be parsed.
 
@@ -264,10 +264,10 @@ The normalizer (`src/ratecon/normalize/mapping.py`) turns
 - Per-page mixing of text and vision for partly scanned documents (currently the
   whole document uses one path).
 - Currencies other than USD: the normalizer maps `$` / `USD`, `€` / `EUR`,
-  `£` / `GBP` and `CAD`; a missing value defaults to `USD`, any other
-  three-letter code (for example `MXN`) is preserved as stated, and an
-  unrecognized non-code value falls back to `USD` with an `UNPARSEABLE_VALUE`
-  warning at `data.rate.currency`. This is covered by the normalizer tests,
+  `£` / `GBP` and `CAD`; a missing value defaults to `USD`, and only recognized
+  ISO 4217 alpha-3 codes (for example `MXN`) are preserved. Invalid or unknown
+  values fall back to `USD` with an `UNPARSEABLE_VALUE` warning at
+  `data.rate.currency`. This is covered by the normalizer tests,
   including the golden fixture for the USD path. Still open: whether integrators
   need more currency aliases.
 - Driver, truck and trailer details (explicitly out of scope for now).

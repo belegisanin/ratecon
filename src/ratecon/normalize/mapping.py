@@ -6,6 +6,8 @@ from collections.abc import Callable
 from decimal import Decimal
 from functools import partial
 
+from iso4217 import Currency
+
 from ratecon.normalize.values import (
     parse_date,
     parse_datetime,
@@ -186,7 +188,6 @@ _CURRENCIES = {
     "£": "GBP",
     "CAD": "CAD",
 }
-_CURRENCY_CODE = re.compile(r"[A-Z]{3}")
 _NET_DAYS = re.compile(r"\bnet\s*(\d+)\b", re.IGNORECASE)
 
 
@@ -335,8 +336,11 @@ def _map_currency(raw: str | None, *, path: str, warnings: list[ExtractionWarnin
     known = _CURRENCIES.get(normalized)
     if known is not None:
         return known
-    # A stated three-letter code is not a guess; preserve it verbatim.
-    if _CURRENCY_CODE.fullmatch(normalized):
+    try:
+        Currency(normalized)
+    except ValueError:
+        pass
+    else:
         return normalized
     warnings.append(
         _warning(
