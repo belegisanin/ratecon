@@ -63,7 +63,7 @@ must write `null` explicitly rather than skip a field.
 | Topic | Rule |
 |---|---|
 | Missing data | `null`, never omitted, never guessed. Lists are `[]`. |
-| Money | Decimal **string** (`"1900.00"`), never a float. Currency is on `rate.currency`: missing defaults to `USD`, recognized symbols and codes are normalized, and other stated three-letter codes are preserved. |
+| Money | Decimal **string** (`"1900.00"`), never a float. Currency is on `rate.currency`: missing defaults to `USD`, recognized symbols and ISO 4217 alpha-3 codes are normalized, and invalid or unknown values default to `USD` with a warning. |
 | Date-times | ISO 8601, **naive local time**. We don't invent a timezone: `timezone` is an IANA name, set only when the document states one. |
 | Date-only | When only a date is stated (typical for FCFS), `appointment.date` is set and `start` / `end` are `null`. |
 | Durations | Integer minutes (`free_time_minutes`). |

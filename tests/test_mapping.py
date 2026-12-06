@@ -119,12 +119,13 @@ def test_ambiguous_dollars_defaults_to_usd_with_warning():
     assert "DOLLARS" in warnings[0].message
 
 
-def test_unrecognized_currency_defaults_to_usd_with_warning():
-    data, warnings = _normalize_currency("not-a-currency")
+@pytest.mark.parametrize("raw", ["not-a-currency", "TBD"])
+def test_unrecognized_currency_defaults_to_usd_with_warning(raw):
+    data, warnings = _normalize_currency(raw)
     assert data.rate.currency == "USD"
     assert [w.code for w in warnings] == [WarningCode.UNPARSEABLE_VALUE]
     assert warnings[0].path == "data.rate.currency"
-    assert "not-a-currency" in warnings[0].message
+    assert raw in warnings[0].message
 
 
 def test_yearless_dates_use_document_issue_year():
