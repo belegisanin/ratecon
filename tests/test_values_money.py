@@ -8,6 +8,7 @@ from ratecon.normalize.values import (
     parse_float,
     parse_int,
     parse_length_ft,
+    parse_length_ft_from_label,
     parse_mc_number,
     parse_money,
     parse_percent,
@@ -43,6 +44,29 @@ def test_parse_numbers():
     assert parse_int("24 pallets") == 24
     assert parse_length_ft("53'") == 53.0
     assert parse_length_ft("53 ft") == 53.0
+    assert parse_length_ft("53") is None
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("Van 53", 53.0),
+        ("Dry Van 53", 53.0),
+        ("Van #53", 53.0),
+        ("Van 53ft", 53.0),
+        ("53' Reefer", 53.0),
+        ("53 ft Flatbed", 53.0),
+        ("Reefer", None),
+        ("2024 Van", None),
+        ("Van 2024", None),
+        ("Reefer 34F", None),
+        ("Reefer -10", None),
+        ("Reefer 34°F", None),
+        (None, None),
+    ],
+)
+def test_parse_length_from_equipment_label(label, expected):
+    assert parse_length_ft_from_label(label) == expected
 
 
 def test_parse_weight_requires_a_unit():
