@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from ratecon.normalize.mapping import normalize
-from ratecon.schemas.enums import WarningCode
-from ratecon.schemas.extraction import ExtRate
+from ratecon.schemas.enums import EquipmentType, WarningCode
+from ratecon.schemas.extraction import ExtEquipment, ExtRate
 from ratecon.schemas.public import ExtractionResponse, ExtractionWarning, RateConfirmationData
 from tests.fixtures.extractions import extracted_example, minimal_extracted
 
@@ -136,6 +136,66 @@ def test_yearless_dates_use_document_issue_year():
     assert data.document.issued_at == dt.datetime(2025, 11, 20, 14, 5)
     assert data.stops[0].appointment.start == dt.datetime(2025, 11, 24, 8, 0)
     assert data.stops[1].appointment.date == dt.date(2025, 11, 26)
+
+
+def _normalize_equipment(
+    label: str | None, raw: str | None
+) -> tuple[RateConfirmationData, list[ExtractionWarning]]:
+    extracted = extracted_example().model_copy(
+        update={
+            "equipment": ExtEquipment(
+                type=EquipmentType.DRY_VAN,
+                type_label=label,
+                length_raw=raw,
+                temperature_raw=None,
+            )
+        }
+    )
+    return normalize(extracted)
+
+
+def test_equipment_label_confirms_bare_length():
+    data, warnings = _normalize_equipment("Van 53", "53")
+    assert data.equipment.length_ft == 53.0
+    assert warnings == []
+
+
+def test_equipment_label_supplies_missing_length():
+    data, warnings = _normalize_equipment("Van 53", None)
+    assert data.equipment.length_ft == 53.0
+    assert warnings == []
+
+
+def test_bare_length_without_label_size_warns():
+    data, warnings = _normalize_equipment("Dry Van", "53")
+    assert data.equipment.length_ft is None
+    assert [w.code for w in warnings] == [WarningCode.UNPARSEABLE_VALUE]
+    assert warnings[0].path == "data.equipment.length_ft"
+
+
+def test_equipment_label_size_conflict_warns():
+    data, warnings = _normalize_equipment("Van 48", "53")
+    assert data.equipment.length_ft is None
+    assert [w.code for w in warnings] == [WarningCode.UNPARSEABLE_VALUE]
+    assert warnings[0].path == "data.equipment.length_ft"
+
+
+def test_equipment_label_embedded_in_raw():
+    data, warnings = _normalize_equipment(None, "Van 53")
+    assert data.equipment.length_ft == 53.0
+    assert warnings == []
+
+
+def test_no_trailer_size_anywhere_stays_null_without_warning():
+    data, warnings = _normalize_equipment("Reefer", None)
+    assert data.equipment.length_ft is None
+    assert warnings == []
+
+
+def test_explicit_unit_wins_over_label_conflict():
+    data, warnings = _normalize_equipment("Van 48", "53'")
+    assert data.equipment.length_ft == 53.0
+    assert warnings == []
 
 
 def test_every_empty_section_collapses():

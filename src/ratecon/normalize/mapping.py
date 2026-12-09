@@ -16,6 +16,7 @@ from ratecon.normalize.values import (
     parse_float,
     parse_int,
     parse_length_ft,
+    parse_length_ft_from_label,
     parse_mc_number,
     parse_money,
     parse_percent,
@@ -301,6 +302,23 @@ def _map_document(ext: ExtDocument, *, issued_at: dt.datetime | None) -> Documen
     )
 
 
+def _equipment_length_ft(
+    ext: ExtEquipment, *, path: str, warnings: list[ExtractionWarning]
+) -> float | None:
+    """Resolve trailer length, accepting a size stated in the equipment wording."""
+    explicit = parse_length_ft(ext.length_raw)
+    if explicit is not None:
+        return explicit
+    size = parse_length_ft_from_label(ext.type_label)
+    if size is None:
+        size = parse_length_ft_from_label(ext.length_raw)
+    if size is not None and (ext.length_raw is None or parse_float(ext.length_raw) == size):
+        return size
+    if ext.length_raw is not None:
+        warnings.append(_unparseable(path, ext.length_raw))
+    return None
+
+
 def _map_equipment(ext: ExtEquipment, *, warnings: list[ExtractionWarning]) -> Equipment | None:
     if all(
         value is None for value in (ext.type, ext.type_label, ext.length_raw, ext.temperature_raw)
@@ -309,9 +327,7 @@ def _map_equipment(ext: ExtEquipment, *, warnings: list[ExtractionWarning]) -> E
     return Equipment(
         type=ext.type,
         type_label=ext.type_label,
-        length_ft=_parse_value(
-            ext.length_raw, parse_length_ft, "data.equipment.length_ft", warnings
-        ),
+        length_ft=_equipment_length_ft(ext, path="data.equipment.length_ft", warnings=warnings),
         temperature=_parse_value(
             ext.temperature_raw, parse_temperature, "data.equipment.temperature", warnings
         ),

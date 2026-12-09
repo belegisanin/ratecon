@@ -241,6 +241,11 @@ The normalizer (`src/ratecon/normalize/mapping.py`) turns
 - Map timezone abbreviations to IANA names only when unambiguous, otherwise `null`.
 - Parse weight, temperature, length and percentages into numbers and units.
 - Weight and temperature need an explicit unit: a bare number stays `null`.
+- A bare trailer length is treated as feet only when the equipment wording
+  states the same size (for example `Van 53`). An explicit unit always wins
+  (for example `Van 48` with `"53'"` yields `53`); a bare value the wording
+  does not confirm, or one that conflicts with it, stays `null` with an
+  `UNPARSEABLE_VALUE` warning.
 - Strip `MC` / `DOT` prefixes and non-digits.
 - Collapse empty objects (all fields `null`) to `null`.
 - Apply the `USD` default for `rate.currency` when the document states none;

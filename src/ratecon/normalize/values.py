@@ -2,7 +2,9 @@
 
 A missing or unparseable input always yields ``None``. In particular, a unit is
 never inferred: weight, temperature, length and duration require an explicit
-unit token.
+unit token. The one exception is a trailer length stated in the equipment
+wording itself, such as ``Van 53``; ``parse_length_ft_from_label`` reads that
+size, while ``parse_length_ft`` stays strict.
 """
 
 import datetime as dt
@@ -25,6 +27,19 @@ _TEMPERATURE = re.compile(
     re.IGNORECASE,
 )
 _LENGTH = re.compile(rf"(?P<value>{_NUMBER})\s*(?:'|feet\b|foot\b|ft\b)", re.IGNORECASE)
+_EQUIPMENT_NOUN = (
+    r"(?:dry\s+van|van|reefer|flat\s*bed|step\s+deck|trailer|container|tanker|"
+    r"box\s+truck|power\s+only)"
+)
+# A size never starts after a digit or a minus sign, and a temperature marker
+# (``34F``, ``34°F``, ``34 C``) means the number is not a trailer size.
+_TEMPERATURE_SUFFIX = r"(?!\s*(?:°|[FC](?![A-Za-z])))"
+_TWO_DIGIT_SIZE = r"(?<![\d-])(?P<size>\d{2})(?!\d)" + _TEMPERATURE_SUFFIX
+_SIZE_AFTER_NOUN = re.compile(rf"\b{_EQUIPMENT_NOUN}\b\s*[#:]?\s*{_TWO_DIGIT_SIZE}", re.IGNORECASE)
+_SIZE_BEFORE_NOUN = re.compile(
+    rf"{_TWO_DIGIT_SIZE}\s*(?:'|feet\b|foot\b|ft\b)?\s*{_EQUIPMENT_NOUN}\b",
+    re.IGNORECASE,
+)
 _DURATION = re.compile(rf"(?P<value>{_NUMBER})\s*(?P<unit>[mhd][a-z]*)\b", re.IGNORECASE)
 _MINUTES_PER = {"m": 1, "h": 60, "d": 1440}
 _IDENTIFIER_SEPARATORS = re.compile(r"[#:.\s-]")
@@ -153,6 +168,21 @@ def parse_length_ft(raw: str | None) -> float | None:
     if match is None:
         return None
     return float(match.group("value").replace(",", ""))
+
+
+def parse_length_ft_from_label(label: str | None) -> float | None:
+    """Parse a two-digit trailer size stated next to an equipment noun.
+
+    Equipment wording such as ``Van 53`` or ``53' Reefer`` states the trailer
+    length in feet. The number must be exactly two digits and adjacent to the
+    noun, so a four-digit year (``2024 Van``) never matches.
+    """
+    if label is None:
+        return None
+    match = _SIZE_AFTER_NOUN.search(label) or _SIZE_BEFORE_NOUN.search(label)
+    if match is None:
+        return None
+    return float(match.group("size"))
 
 
 def parse_duration_minutes(raw: str | None) -> int | None:
